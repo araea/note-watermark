@@ -21,6 +21,9 @@ bash "$ROOT/tests/build.sh"
 trap 'su -c "pm uninstall $PKG.test; rm -rf $REVIEW" >/dev/null 2>&1 || true' EXIT
 su -c "cp '$OUT/DesignTests.apk' /data/local/tmp/notewm-tests.apk && pm install -r /data/local/tmp/notewm-tests.apk >/dev/null; rm -f /data/local/tmp/notewm-tests.apk"
 
+# Wake both notes apps through the hook so the picker can read their lists on a cold boot.
+su -c "content query --uri content://com.oplus.aipaper.hlog.HLOG_SDK_PROVIDER/note_watermark_list >/dev/null 2>&1; content query --uri content://com.oneplus.provider.Note/note_watermark_list >/dev/null 2>&1" || true
+
 # Bounded: a test process ColorOS freezes in the background would otherwise wait forever.
 su -c "timeout 600 am instrument -w $DISPLAY_ARG $PKG.test/.DesignSmoke" > "$OUT/instrument.log" || true
 grep -vE "^  ok " "$OUT/instrument.log" || true

@@ -63,7 +63,9 @@ public final class DesignSmoke extends Instrumentation {
             preferences = getTargetContext().getSharedPreferences("settings", 0);
             original = preferences.getAll();
             preferences.edit().remove("watermark_text").remove("keep_blank_space")
-                    .remove("last_custom_text").remove("selected_mode").commit();
+                    .remove("last_custom_text").remove("selected_mode")
+                    .remove("selection_com.oplus.aipaper").remove("selection_com.coloros.note").commit();
+            checkPicker();
             launch();
             runOnMainSync(() -> {
                 check(mode() == MODE_BLANK, "unset settings start on the blank-spacing mode");
@@ -82,6 +84,11 @@ public final class DesignSmoke extends Instrumentation {
                         "a choice announces its place in the list");
                 check(view("inputItem").getVisibility() == View.GONE,
                         "the text field only appears in the custom mode");
+                check(text("modeDetail").getText().toString().contains("空白"),
+                        "the supporting line explains the blank mode");
+                check(pickButton(0).getVisibility() == View.VISIBLE
+                        && pickButton(0).getHeight() >= dp(48),
+                        "the selection button sits next to the export button at touch height");
                 check(hasState(button(MODE_CUSTOM), "state_last"),
                         "without the field the custom choice closes the group");
                 check(hasState(view("previewCard"), "state_first"), "the preview opens the group");
@@ -91,15 +98,20 @@ public final class DesignSmoke extends Instrumentation {
 
                 button(MODE_HIDDEN).performClick();
                 check(view("previewFooter").getVisibility() == View.GONE, "hidden collapses the footer");
+                check(text("modeDetail").getText().toString().contains("收起"),
+                        "the supporting line explains the hidden outcome");
                 flush();
                 check(!preferences.getBoolean("keep_blank_space", true), "hidden persists by itself");
                 check(preferences.getString("watermark_text", "x").isEmpty(), "hidden clears the text");
 
                 button(MODE_CUSTOM).performClick();
                 check(view("inputItem").getVisibility() == View.VISIBLE, "custom reveals the text field");
-                check(hasState(button(MODE_CUSTOM), "state_middle"),
-                        "with the field shown the custom choice moves to the middle");
-                check(hasState(view("inputItem"), "state_last"), "and the field closes the group");
+                check(hasState(button(MODE_CUSTOM), "state_last"),
+                        "the custom choice stays the last item of the group");
+                check(view("inputItem").getParent() == view("content"),
+                        "the field sits on its own card outside the option group");
+                check(text("modeDetail").getText().toString().contains("空白"),
+                        "the supporting line explains the blank custom result");
                 check(error() == null, "blank custom text is supported, not marked invalid");
                 check(String.valueOf(helper()).contains("留白"),
                         "empty custom explains the actual blank result");
@@ -108,6 +120,8 @@ public final class DesignSmoke extends Instrumentation {
                 check(helper() == null, "a written line needs no helper");
                 check(text("previewWatermark").getText().toString().equals("M3 Expressive"),
                         "the preview trims what it shows");
+                check(text("modeDetail").getText().toString().contains("M3 Expressive"),
+                        "the supporting line names the written line");
                 check(view("previewDivider").getVisibility() == View.VISIBLE,
                         "a custom watermark brings back the rule above it");
                 flush();
@@ -171,6 +185,18 @@ public final class DesignSmoke extends Instrumentation {
                 set(job, "message", "");
                 invoke(activity, "renderExport");
                 check(view("exportStatus").getVisibility() == View.GONE, "an empty export state is hidden");
+                preferences.edit().putString("selection_com.oplus.aipaper", "id-one\nid-two").commit();
+                invoke(activity, "renderSelection");
+                check(((TextView) exportButton(0)).getText().toString().equals("导出所选 2 条笔记"),
+                        "a chosen range is named on the export button");
+                check(((TextView) pickButton(0)).getText().toString().equals("已选 2"),
+                        "and counted on the selection button");
+                check(pickButton(0).getContentDescription().toString().contains("已选 2"),
+                        "the selection button explains its current range");
+                preferences.edit().remove("selection_com.oplus.aipaper").commit();
+                invoke(activity, "renderSelection");
+                check(((TextView) exportButton(0)).getText().toString().equals("导出全部笔记"),
+                        "clearing the range returns to exporting everything");
             });
             close();
 
@@ -306,6 +332,75 @@ public final class DesignSmoke extends Instrumentation {
             try { if (activity != null) close(); restore(); } catch (Throwable ignored) {}
             result.putString("stream", "\n" + report + "FAIL: " + android.util.Log.getStackTraceString(error));
             finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    /** The selection screen: it reads the list through the hook, toggles a row and saves the range. */
+    private void checkPicker() throws Exception {
+        Intent intent = new Intent().setClassName(getTargetContext(), "com.jy.notewatermark.PickerActivity")
+                .putExtra("package", "com.oplus.aipaper")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Activity picker = displayId < 0 ? startActivitySync(intent)
+                : startActivitySync(intent, android.app.ActivityOptions.makeBasic()
+                        .setLaunchDisplayId(displayId).toBundle());
+        try {
+            waitForIdleSync();
+            int count = 0;
+            for (int attempt = 0; attempt < 100; attempt++) {
+                final int[] loaded = { 0 };
+                runOnMainSync(() -> {
+                    android.widget.ListView list = (android.widget.ListView) field(picker, "list");
+                    loaded[0] = list.getAdapter() == null ? 0 : list.getAdapter().getCount();
+                });
+                count = loaded[0];
+                if (count > 0) break;
+                Thread.sleep(100);
+            }
+            if (count == 0) {
+                boolean cold = false;
+                try { cold = (Boolean) field(picker, "failed"); } catch (Exception ignored) { }
+                if (cold) {
+                    final boolean[] state = { false };
+                    runOnMainSync(() -> {
+                        View retry = (View) field(picker, "retry");
+                        View open = (View) field(picker, "open");
+                        String message = ((TextView) field(picker, "empty")).getText().toString();
+                        check(retry.getVisibility() == View.VISIBLE
+                                && open.getVisibility() == View.VISIBLE
+                                && !message.isEmpty(),
+                                "a cold notes app gets a clear retry / open-app state in the picker");
+                        state[0] = true;
+                    });
+                    check(state[0], "the picker explains why the list is not available yet");
+                    return;
+                }
+            }
+            check(count > 0, "the picker lists the notes the app exports");
+            final int total = count;
+            runOnMainSync(() -> {
+                try {
+                    android.widget.ListView list = (android.widget.ListView) field(picker, "list");
+                    relayout(picker.getWindow().getDecorView());
+                    Object ui = field(picker, "ui");
+                    write("picker-light", picker.getWindow().getDecorView(), (Integer) field(ui, "page"));
+                    java.util.Set<String> selected = (java.util.Set<String>) field(picker, "selected");
+                    check(selected.size() == total, "opening the picker with no saved range checks every note");
+                    View row = list.getAdapter().getView(0, null, list);
+                    row.performClick();
+                    check(selected.size() == total - 1, "tapping a row toggles its selection");
+                    View done = (View) field(picker, "done");
+                    done.performClick();
+                } catch (Exception error) {
+                    throw new RuntimeException(error);
+                }
+            });
+            String saved = preferences.getString("selection_com.oplus.aipaper", "");
+            check(!saved.isEmpty() && saved.split("\\n").length == total - 1,
+                    "finishing the picker saves the selected range");
+            preferences.edit().remove("selection_com.oplus.aipaper").commit();
+        } finally {
+            runOnMainSync(() -> picker.finish());
+            waitForIdleSync();
         }
     }
 
@@ -497,6 +592,7 @@ public final class DesignSmoke extends Instrumentation {
     private View view(String name) { return (View) field(activity, name); }
     private Object[] rows() { return (Object[]) field(activity, "rows"); }
     private View exportButton(int index) { return (View) Array.get(field(activity, "exportButtons"), index); }
+    private View pickButton(int index) { return (View) Array.get(field(activity, "pickButtons"), index); }
     private View[] exportButtons() {
         Object[] buttons = (Object[]) field(activity, "exportButtons");
         java.util.List<View> shown = new java.util.ArrayList<>();

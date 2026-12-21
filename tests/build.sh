@@ -3,9 +3,9 @@
 set -euo pipefail
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 OUT="$ROOT/build/design-tests"
-ANDROID_JAR=/data/data/com.termux/files/home/android/platform/android-35/android.jar
-AAPT=/data/data/com.termux/files/home/android/android-sdk-tools/build-tools/aapt
-ZIPALIGN=/data/data/com.termux/files/home/android/android-sdk-tools/build-tools/zipalign
+ANDROID_JAR=/data/data/com.termux/files/home/dev/android/platform/android-35/android.jar
+AAPT=/data/data/com.termux/files/home/dev/android/android-sdk-tools/build-tools/aapt
+ZIPALIGN=/data/data/com.termux/files/home/dev/android/android-sdk-tools/build-tools/zipalign
 mkdir -p "$OUT/classes" "$OUT/dex"
 javac -classpath "$ANDROID_JAR" -source 8 -target 8 -encoding UTF-8 -nowarn -d "$OUT/classes" "$ROOT/tests/DesignSmoke.java"
 find "$OUT/classes" -name '*.class' > "$OUT/classes.txt"

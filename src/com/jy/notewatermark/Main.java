@@ -19,6 +19,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Method;
+import java.util.HashSet;
+import java.util.Set;
 
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
@@ -169,15 +171,24 @@ public class Main extends XposedModule {
                 public Object intercept(XposedInterface.Chain chain) throws Throwable {
                     Uri uri = (Uri) chain.getArg(0);
                     String segment = uri == null ? null : uri.getLastPathSegment();
+                    Context context = ((ContentProvider) chain.getThisObject()).getContext();
                     if (ConfigContract.STATUS_SEGMENT.equals(segment)) {
-                        receiveSettings(uri, ((ContentProvider) chain.getThisObject()).getContext());
+                        receiveSettings(uri, context);
                         return statusCursor();
+                    }
+                    if (ConfigContract.PROGRESS_SEGMENT.equals(segment)) {
+                        return progressCursor(context);
+                    }
+                    if (ConfigContract.CANCEL_SEGMENT.equals(segment)) {
+                        return cancelCursor(context);
+                    }
+                    if (ConfigContract.LIST_SEGMENT.equals(segment)) {
+                        return listCursor(app, context);
                     }
                     if (!ConfigContract.EXPORT_SEGMENT.equals(segment)) {
                         return chain.proceed();
                     }
-                    Context context = ((ContentProvider) chain.getThisObject()).getContext();
-                    return exportCursor(app, context);
+                    return exportCursor(app, context, uri.getQueryParameter(ConfigContract.PARAM_KIND));
                 }
             });
             log("hooked " + app.bridgeClass + ".query()");
@@ -237,12 +248,12 @@ public class Main extends XposedModule {
                 ? line.substring(0, ConfigContract.WATERMARK_MAX_LENGTH).trim() : line;
     }
 
-    private static MatrixCursor exportCursor(NotesApp app, Context context) {
+    private static MatrixCursor exportCursor(NotesApp app, Context context, String kind) {
         ExportKit.Result result;
         if (context == null || !callerAllowed(context)) {
             result = new ExportKit.Result(false, "导出失败：调用方不是本模块", "");
         } else {
-            result = exportFrom(app, context);
+            result = exportFrom(app, context, kind);
         }
         log("export: " + result.message);
         MatrixCursor cursor = new MatrixCursor(ConfigContract.EXPORT_COLUMNS);
@@ -250,8 +261,89 @@ public class Main extends XposedModule {
         return cursor;
     }
 
-    private static ExportKit.Result exportFrom(NotesApp app, Context context) {
-        return app == NotesApp.PAPER ? PaperExporter.export(context) : NoteExporter.export(context);
+    private static ExportKit.Result exportFrom(NotesApp app, Context context, String kind) {
+        if (ConfigContract.KIND_BACKUP.equals(kind)) {
+            return AppBackup.export(context, app == NotesApp.PAPER ? "笔记" : "便签");
+        }
+        Set<String> selection = readSelection(context, app);
+        return app == NotesApp.PAPER ? PaperExporter.export(context, selection)
+                : NoteExporter.export(context, selection);
+    }
+
+    private static MatrixCursor progressCursor(Context context) {
+        MatrixCursor cursor = new MatrixCursor(ConfigContract.PROGRESS_COLUMNS);
+        if (context != null && callerAllowed(context)) {
+            cursor.addRow(ExportProgress.snapshot());
+        } else {
+            cursor.addRow(new Object[] { 0, 0, 0, "", 0 });
+        }
+        return cursor;
+    }
+
+    private static MatrixCursor cancelCursor(Context context) {
+        if (context != null && callerAllowed(context)) {
+            ExportProgress.cancel();
+        }
+        MatrixCursor cursor = new MatrixCursor(ConfigContract.CANCEL_COLUMNS);
+        cursor.addRow(new Object[] { 1 });
+        return cursor;
+    }
+
+    private static MatrixCursor listCursor(NotesApp app, Context context) {
+        MatrixCursor cursor = new MatrixCursor(ConfigContract.LIST_COLUMNS);
+        if (context == null || !callerAllowed(context)) {
+            return cursor;
+        }
+        if (app == NotesApp.PAPER) {
+            for (PaperExporter.Item item : PaperExporter.list(context)) {
+                cursor.addRow(new Object[] { item.id, item.title, item.folder, item.updated,
+                        item.encrypted ? 1 : 0, item.recycled ? 1 : 0 });
+            }
+        } else {
+            for (NoteExporter.Item item : NoteExporter.list(context)) {
+                cursor.addRow(new Object[] { item.id, item.title, item.folder, item.updated,
+                        item.encrypted ? 1 : 0, item.recycled ? 1 : 0 });
+            }
+        }
+        return cursor;
+    }
+
+    /** Ids chosen in the picker; null means every note. */
+    private static Set<String> readSelection(Context context, NotesApp app) {
+        Cursor cursor = null;
+        try {
+            Uri uri = ConfigContract.URI.buildUpon()
+                    .appendQueryParameter("target", app.pkg).build();
+            cursor = context.getContentResolver().query(uri, null, null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                int target = cursor.getColumnIndex(ConfigContract.COLUMN_EXPORT_SELECTION_TARGET);
+                int ids = cursor.getColumnIndex(ConfigContract.COLUMN_EXPORT_SELECTION);
+                if (target >= 0 && ids >= 0 && app.pkg.equals(cursor.getString(target))) {
+                    Set<String> parsed = parseSelection(cursor.getString(ids));
+                    if (parsed != null) return parsed;
+                }
+            }
+        } catch (Throwable t) {
+            log("could not read the export selection: " + t);
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        SharedPreferences remote = remote();
+        if (remote != null) {
+            return parseSelection(remote.getString(
+                    ConfigContract.KEY_REMOTE_SELECTION_PREFIX + app.pkg, ""));
+        }
+        return null;
+    }
+
+    private static Set<String> parseSelection(String text) {
+        if (text == null || text.trim().isEmpty()) return null;
+        Set<String> ids = new HashSet<String>();
+        for (String line : text.split("\n")) {
+            String id = line.trim();
+            if (!id.isEmpty()) ids.add(id);
+        }
+        return ids.isEmpty() ? null : ids;
     }
 
     /**
@@ -324,7 +416,7 @@ public class Main extends XposedModule {
                 // Claim it first: a crash mid-export must not loop on every start.
                 prefs.edit().putLong(ConfigContract.KEY_EXPORT_HANDLED, request).apply();
 
-                ExportKit.Result result = exportFrom(app, context);
+                ExportKit.Result result = exportFrom(app, context, readExportKind(context, app));
                 log("pending export: " + result.message);
                 toast(context, result.message);
             }
@@ -362,6 +454,33 @@ public class Main extends XposedModule {
             }
         }
         return 0L;
+    }
+
+    /** What the pending request asks for: empty for the note archive, "backup" for app data. */
+    private static String readExportKind(Context context, NotesApp app) {
+        SharedPreferences remote = remote();
+        if (remote != null && remote.contains(ConfigContract.KEY_EXPORT_REQUEST)) {
+            String wanted = remote.getString(ConfigContract.KEY_EXPORT_TARGET, NotesApp.NOTES.pkg);
+            return app.pkg.equals(wanted) ? remote.getString(ConfigContract.KEY_EXPORT_KIND, "") : "";
+        }
+        Cursor cursor = null;
+        try {
+            cursor = context.getContentResolver().query(
+                    ConfigContract.URI, null, null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                int target = cursor.getColumnIndex(ConfigContract.COLUMN_EXPORT_TARGET);
+                int kind = cursor.getColumnIndex(ConfigContract.COLUMN_EXPORT_KIND);
+                if (target >= 0 && kind >= 0 && app.pkg.equals(cursor.getString(target))) {
+                    String value = cursor.getString(kind);
+                    return value == null ? "" : value;
+                }
+            }
+        } catch (Throwable t) {
+            log("could not read the export kind: " + t);
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        return "";
     }
 
     private static void toast(final Context context, final String message) {

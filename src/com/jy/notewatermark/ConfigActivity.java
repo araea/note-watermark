@@ -103,12 +103,15 @@ public final class ConfigActivity extends Activity {
     private ChoiceItem[] modeItems;
     private ImageView exportPrivacyIcon;
     private TextView previewLabel, sampleTitle, sampleBody, previewWatermark,
-            exportStatus, exportPrivacy;
-    private View previewDivider, inputItem;
+            modeDetail, exportStatus, exportPrivacy;
+    private View previewDivider, inputItem, exportProgressRow;
     private TextInputLayout inputLayout;
     private TextInputEditText watermarkInput;
     private MaterialButton[] exportButtons;
+    private MaterialButton[] pickButtons;
+    private MaterialButton cancelExport;
     private LinearProgressIndicator exportProgress;
+    private BottomSheetDialog backupSheet;
     /** One per app, in {@link NotesApp#ALL} order; only the installed ones are shown. */
     private StatusRow[] rows;
 
@@ -162,6 +165,7 @@ public final class ConfigActivity extends Activity {
                     ? getString(R.string.export_interrupted)
                     : state.getString("exportMessage", exportJob.message);
             exportJob.failed = state.getBoolean("exportFailed");
+            exportJob.backup = state.getBoolean("exportBackup");
             exportJob.app = NotesApp.forPackage(state.getString("exportApp", ""));
         }
         exportJob.activity = new WeakReference<>(this);
@@ -202,8 +206,11 @@ public final class ConfigActivity extends Activity {
         }
         for (int i = 0; i < exportButtons.length; i++) {
             final NotesApp app = NotesApp.ALL[i];
-            exportButtons[i].setOnClickListener(v -> startExport(app));
+            exportButtons[i].setOnClickListener(v -> startExport(app, false));
+            pickButtons[i].setOnClickListener(v -> openPicker(app));
         }
+        cancelExport.setOnClickListener(v -> cancelExport());
+        findViewById(R.id.backupRow).setOnClickListener(v -> showBackup());
         versionCard.setOnClickListener(v -> updater.check(true));
         autoCard.setOnClickListener(v -> {
             updater.setAuto(!updater.auto());
@@ -262,6 +269,7 @@ public final class ConfigActivity extends Activity {
         previewLabel = findViewById(R.id.previewLabel);
         sampleTitle = findViewById(R.id.sampleTitle);
         sampleBody = findViewById(R.id.sampleBody);
+        modeDetail = findViewById(R.id.modeDetail);
         modeItems = new ChoiceItem[] {
             findViewById(R.id.modeHidden), findViewById(R.id.modeBlank), findViewById(R.id.modeCustom),
         };
@@ -271,6 +279,11 @@ public final class ConfigActivity extends Activity {
         exportButtons = new MaterialButton[] {
             findViewById(R.id.exportPaper), findViewById(R.id.exportNotes),
         };
+        pickButtons = new MaterialButton[] {
+            findViewById(R.id.pickPaper), findViewById(R.id.pickNotes),
+        };
+        cancelExport = findViewById(R.id.cancelExport);
+        exportProgressRow = findViewById(R.id.exportProgressRow);
         exportProgress = findViewById(R.id.exportProgress);
         exportStatus = findViewById(R.id.exportStatus);
         exportPrivacy = findViewById(R.id.exportPrivacy);
@@ -328,6 +341,8 @@ public final class ConfigActivity extends Activity {
         previewCard.setFocusable(true);
         ((View) previewLabel.getParent()).setImportantForAccessibility(
                 View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        for (MaterialButton pick : pickButtons) pick.setImportantForAccessibility(
+                View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         for (StatusRow row : rows) {
             row.text.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             row.card.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -412,12 +427,14 @@ public final class ConfigActivity extends Activity {
         if ((inputItem.getVisibility() == View.VISIBLE) != custom) {
             inputItem.setVisibility(custom ? View.VISIBLE : View.GONE);
             segments(shareGroup);
+            ((ListItemLayout) inputItem).updateAppearance(0, 1);
         }
         // An empty custom line is a supported blank footer, not a validation error.
         inputLayout.setHelperText(written ? null : getString(R.string.mode_custom_empty));
         String outcome = mode == MODE_HIDDEN ? getString(R.string.mode_hidden_detail)
                 : mode == MODE_BLANK || !written ? getString(R.string.mode_blank_detail)
                 : getString(R.string.mode_custom_detail) + "：" + draft();
+        modeDetail.setText(outcome);
         previewCard.setContentDescription(getString(R.string.preview_label) + "，"
                 + getString(R.string.share_section) + "：" + outcome);
     }
@@ -445,21 +462,110 @@ public final class ConfigActivity extends Activity {
             MaterialButton button = exportButtons[i];
             boolean mine = exportJob.app == app;
             boolean failedHere = exportJob.failed && mine && !exportJob.running;
+            boolean selected = countSelected(app) > 0;
             button.setVisibility(rows[i].installed ? View.VISIBLE : View.GONE);
             button.setEnabled(!exportJob.running);
-            button.setIconResource(failedHere ? R.drawable.ic_refresh : R.drawable.ic_export);
-            button.setText(exportJob.running && mine ? R.string.export_running
-                    : failedHere ? (app == NotesApp.PAPER ? R.string.export_retry_paper : R.string.export_retry_notes)
-                    : app == NotesApp.PAPER ? R.string.export_action_paper : R.string.export_action_notes);
+            pickButtons[i].setVisibility(rows[i].installed ? View.VISIBLE : View.GONE);
+            pickButtons[i].setEnabled(!exportJob.running);
+            button.setIconResource(failedHere ? R.drawable.ic_refresh
+                    : exportJob.running && mine && exportJob.backup ? R.drawable.ic_backup
+                    : R.drawable.ic_export);
+            if (exportJob.running && mine) {
+                button.setText(exportJob.backup
+                        ? (app == NotesApp.PAPER ? R.string.backup_running_paper : R.string.backup_running_notes)
+                        : R.string.export_running);
+            } else if (failedHere) {
+                button.setText(app == NotesApp.PAPER ? R.string.export_retry_paper : R.string.export_retry_notes);
+            } else if (selected) {
+                button.setText(getString(app == NotesApp.PAPER ? R.string.export_selected_paper
+                        : R.string.export_selected_notes, countSelected(app)));
+            } else {
+                button.setText(app == NotesApp.PAPER ? R.string.export_action_paper : R.string.export_action_notes);
+            }
         }
-        exportProgress.setVisibility(exportJob.running ? View.VISIBLE : View.GONE);
-        exportStatus.setVisibility(exportJob.message.isEmpty() ? View.GONE : View.VISIBLE);
-        exportStatus.setText(exportJob.message);
+        for (int i = 0; i < pickButtons.length; i++) {
+            NotesApp app = NotesApp.ALL[i];
+            int count = countSelected(app);
+            String label = count > 0 ? getString(R.string.export_select_count, count)
+                    : getString(R.string.export_select_all);
+            pickButtons[i].setText(label);
+            pickButtons[i].setContentDescription(getString(
+                    app == NotesApp.PAPER ? R.string.export_select_cd_paper : R.string.export_select_cd_notes,
+                    count > 0 ? label : getString(R.string.export_range_all)));
+        }
+        boolean running = exportJob.running;
+        exportProgressRow.setVisibility(running ? View.VISIBLE : View.GONE);
+        cancelExport.setEnabled(running && !exportJob.cancelling);
+        cancelExport.setText(exportJob.cancelling ? R.string.export_cancelling : R.string.export_cancel);
+        if (running) {
+            exportProgress.setIndeterminate(exportJob.progressTotal <= 0);
+            if (exportJob.progressTotal > 0) {
+                exportProgress.setMax(exportJob.progressTotal);
+                exportProgress.setProgressCompat(Math.min(exportJob.progressIndex,
+                        exportJob.progressTotal), true);
+            }
+            String status = progressText(exportJob);
+            exportStatus.setVisibility(View.VISIBLE);
+            exportStatus.setText(status);
+            exportStatus.setContentDescription(status);
+        } else {
+            exportStatus.setContentDescription(null);
+            exportStatus.setVisibility(exportJob.message.isEmpty() ? View.GONE : View.VISIBLE);
+            exportStatus.setText(exportJob.message);
+        }
         exportStatus.setTextColor(exportJob.failed ? ui.onErrorContainer : ui.muted);
         exportStatus.setBackground(exportJob.failed
                 ? ui.shape(ui.errorContainer, R.style.Shape_Sujian_Notice) : null);
         int padding = exportJob.failed ? ui.dimen(R.dimen.space_md) : 0;
         exportStatus.setPadding(padding, padding, padding, padding);
+        exportStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    }
+
+    private void renderSelection() {
+        if (exportJob == null) return;
+        renderExport();
+    }
+
+    /** How many ids the picker chose for an app; 0 means every note. */
+    private int countSelected(NotesApp app) {
+        String saved = prefs.getString(ConfigContract.KEY_SELECTION_PREFIX + app.pkg, "");
+        if (saved.trim().isEmpty()) return 0;
+        int count = 0;
+        for (String line : saved.split("\\n")) {
+            if (!line.trim().isEmpty()) count++;
+        }
+        return count;
+    }
+
+    private String appName(NotesApp app) {
+        return getString(app == NotesApp.PAPER ? R.string.app_paper : R.string.app_notes);
+    }
+
+    private String progressText(ExportJob job) {
+        if (job.cancelling) return getString(R.string.export_cancelling);
+        if (job.backup) return getString(job.app == NotesApp.PAPER
+                ? R.string.backup_running_paper : R.string.backup_running_notes);
+        if (job.progressTotal > 0) {
+            int current = Math.min(job.progressIndex + 1, job.progressTotal);
+            return getString(R.string.export_progress_count, current, job.progressTotal,
+                    job.progressTitle.isEmpty() ? getString(R.string.export_progress_prepare) : job.progressTitle);
+        }
+        return job.message.isEmpty() ? getString(R.string.export_progress_prepare) : job.message;
+    }
+
+    private void applyProgress(ExportJob job) {
+        if (!job.running || job.activity.get() != this || isFinishing() || isDestroyed()) return;
+        boolean known = job.progressTotal > 0;
+        exportProgress.setIndeterminate(!known);
+        if (known) {
+            exportProgress.setMax(job.progressTotal);
+            exportProgress.setProgressCompat(Math.min(job.progressIndex, job.progressTotal), true);
+        }
+        String status = progressText(job);
+        exportStatus.setText(status);
+        exportStatus.setContentDescription(status);
+        cancelExport.setEnabled(!job.cancelling);
+        cancelExport.setText(job.cancelling ? R.string.export_cancelling : R.string.export_cancel);
     }
 
     // ------------------------------------------------------------------ saving
@@ -497,7 +603,17 @@ public final class ConfigActivity extends Activity {
     private void publish() {
         final String text = prefs.getString(ConfigContract.KEY_WATERMARK_TEXT, "");
         final boolean keepBlank = prefs.getBoolean(ConfigContract.KEY_KEEP_BLANK_SPACE, true);
-        BRIDGE.execute(() -> Remote.publishSettings(text, keepBlank));
+        BRIDGE.execute(() -> {
+            Remote.publishSettings(text, keepBlank);
+            publishSelections();
+        });
+    }
+
+    private void publishSelections() {
+        for (NotesApp app : NotesApp.ALL) {
+            Remote.publishSelection(app.pkg,
+                    prefs.getString(ConfigContract.KEY_SELECTION_PREFIX + app.pkg, ""));
+        }
     }
 
     /** Hands the saved settings to each app's process; a changed answer updates the status quietly. */
@@ -555,6 +671,8 @@ public final class ConfigActivity extends Activity {
         // Back from the install permission page, or from the notification settings.
         updater.resume();
         renderUpdate();
+        renderSelection();
+        BRIDGE.execute(this::publishSelections);
         showConfirm();
         seen();
     }
@@ -572,6 +690,7 @@ public final class ConfigActivity extends Activity {
         out.putString("exportMessage", exportJob.message);
         out.putBoolean("exportRunning", exportJob.running);
         out.putBoolean("exportFailed", exportJob.failed);
+        out.putBoolean("exportBackup", exportJob.backup);
         out.putString("exportApp", exportJob.app == null ? "" : exportJob.app.pkg);
         super.onSaveInstanceState(out);
     }
@@ -583,6 +702,7 @@ public final class ConfigActivity extends Activity {
         Remote.unlisten(remoteListener);
         updater.unlisten(updateListener);
         if (sheet != null) sheet.dismiss();
+        if (backupSheet != null) backupSheet.dismiss();
         if (exportJob.activity.get() == this) exportJob.activity.clear();
         super.onDestroy();
     }
@@ -968,21 +1088,60 @@ public final class ConfigActivity extends Activity {
 
     // ------------------------------------------------------------------ export
 
-    private void startExport(NotesApp app) {
+    private void openPicker(NotesApp app) {
+        if (exportJob.running) return;
+        try {
+            startActivity(new Intent(this, PickerActivity.class)
+                    .putExtra(PickerActivity.EXTRA_PKG, app.pkg));
+        } catch (RuntimeException ignored) {
+            // The picker will simply not open; the export range stays as it was.
+        }
+    }
+
+    private void showBackup() {
+        if (exportJob.running || (backupSheet != null && backupSheet.isShowing())) return;
+        final BottomSheetDialog dialog = new BottomSheetDialog(this);
+        View view = getLayoutInflater().inflate(R.layout.sheet_backup, null);
+        MaterialButton paper = view.findViewById(R.id.backupPaper);
+        MaterialButton notes = view.findViewById(R.id.backupNotes);
+        paper.setVisibility(rows[0].installed ? View.VISIBLE : View.GONE);
+        notes.setVisibility(rows[1].installed ? View.VISIBLE : View.GONE);
+        paper.setOnClickListener(v -> {
+            dialog.dismiss();
+            startExport(NotesApp.PAPER, true);
+        });
+        notes.setOnClickListener(v -> {
+            dialog.dismiss();
+            startExport(NotesApp.NOTES, true);
+        });
+        dialog.setContentView(view);
+        dialog.show();
+        backupSheet = dialog;
+    }
+
+    private void startExport(NotesApp app, boolean backup) {
         if (exportJob.running) return;
         exportJob.running = true;
         exportJob.failed = false;
+        exportJob.backup = backup;
+        exportJob.cancelling = false;
+        exportJob.progressIndex = 0;
+        exportJob.progressTotal = 0;
+        exportJob.progressTitle = "";
         exportJob.app = app;
-        exportJob.message = getString(R.string.export_working,
-                getString(app == NotesApp.PAPER ? R.string.app_paper : R.string.app_notes));
+        exportJob.message = backup
+                ? getString(R.string.backup_running, appName(app))
+                : getString(R.string.export_working, appName(app));
         animate();
         renderExport();
         final ExportJob job = exportJob;
+        final NotesApp target = app;
         new Thread(() -> {
-            String result = job.exportThrough(app);
+            String result = job.exportThrough(target, backup);
             main.post(() -> {
                 job.message = result;
                 job.running = false;
+                job.cancelling = false;
                 ConfigActivity activity = job.activity.get();
                 if (activity != null && !activity.isFinishing()) {
                     activity.animate();
@@ -990,21 +1149,77 @@ public final class ConfigActivity extends Activity {
                 }
             });
         }, "note-watermark-export").start();
+        new Thread(() -> pollProgress(job, target), "note-watermark-progress").start();
+    }
+
+    private void cancelExport() {
+        final ExportJob job = exportJob;
+        if (!job.running || job.cancelling) return;
+        job.cancelling = true;
+        applyProgress(job);
+        final NotesApp target = job.app;
+        new Thread(() -> {
+            try (Cursor cursor = getContentResolver().query(target.cancelUri(),
+                    null, null, null, null)) {
+                if (cursor != null) cursor.moveToFirst();
+            } catch (Throwable ignored) {
+                // The export may have finished already.
+            }
+        }, "note-watermark-cancel").start();
+    }
+
+    private void pollProgress(ExportJob job, NotesApp target) {
+        while (job.running) {
+            try {
+                Cursor cursor = getContentResolver().query(target.progressUri(),
+                        null, null, null, null);
+                if (cursor != null) {
+                    try {
+                        if (cursor.moveToFirst()) {
+                            int running = cursor.getColumnIndex(ConfigContract.PROGRESS_RUNNING);
+                            int index = cursor.getColumnIndex(ConfigContract.PROGRESS_INDEX);
+                            int total = cursor.getColumnIndex(ConfigContract.PROGRESS_TOTAL);
+                            int title = cursor.getColumnIndex(ConfigContract.PROGRESS_TITLE);
+                            if (running >= 0 && cursor.getInt(running) != 0) {
+                                job.progressIndex = index >= 0 ? cursor.getInt(index) : 0;
+                                job.progressTotal = total >= 0 ? cursor.getInt(total) : 0;
+                                String value = title >= 0 && !cursor.isNull(title)
+                                        ? cursor.getString(title) : "";
+                                job.progressTitle = value == null ? "" : value;
+                                main.post(() -> applyProgress(job));
+                            }
+                        }
+                    } finally {
+                        cursor.close();
+                    }
+                }
+            } catch (Throwable ignored) {
+                // Waiting for the app to answer; try again shortly.
+            }
+            try {
+                Thread.sleep(280L);
+            } catch (InterruptedException done) {
+                return;
+            }
+        }
     }
 
     /** Retained worker only holds application context; rotation neither leaks nor duplicates export. */
     private static final class ExportJob {
         final Context context;
         WeakReference<ConfigActivity> activity = new WeakReference<>(null);
-        boolean running, failed;
+        boolean running, failed, backup, cancelling;
         NotesApp app;
         String message = "";
+        volatile int progressIndex, progressTotal;
+        volatile String progressTitle = "";
         ExportJob(Context context) { this.context = context; }
 
-        String exportThrough(NotesApp target) {
+        String exportThrough(NotesApp target, boolean backup) {
             String name = context.getString(
                     target == NotesApp.PAPER ? R.string.app_paper : R.string.app_notes);
-            try (Cursor cursor = context.getContentResolver().query(target.exportUri(), null, null, null, null)) {
+            try (Cursor cursor = context.getContentResolver().query(
+                    backup ? target.backupUri() : target.exportUri(), null, null, null, null)) {
                 if (cursor != null && cursor.moveToFirst()) {
                     int column = cursor.getColumnIndex(ConfigContract.COLUMN_EXPORT_MESSAGE);
                     if (column >= 0 && !cursor.isNull(column)) {
@@ -1020,11 +1235,13 @@ public final class ConfigActivity extends Activity {
                 return context.getString(R.string.export_missing, name);
             }
             long now = System.currentTimeMillis();
+            String kind = backup ? ConfigContract.KIND_BACKUP : "";
             context.getSharedPreferences(ConfigContract.PREFS, 0).edit()
                     .putLong(ConfigContract.KEY_EXPORT_REQUEST, now)
-                    .putString(ConfigContract.KEY_EXPORT_TARGET, target.pkg).apply();
+                    .putString(ConfigContract.KEY_EXPORT_TARGET, target.pkg)
+                    .putString(ConfigContract.KEY_EXPORT_KIND, kind).apply();
             // The framework carries it too: the app cannot start this module's provider to ask.
-            Remote.publishExportRequest(target, now);
+            Remote.publishExportRequest(target, now, kind);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             // From the screen when it is still there, so the app opens next to it (on the
             // same display) rather than wherever the system defaults to.
@@ -1035,7 +1252,8 @@ public final class ConfigActivity extends Activity {
                 failed = true;
                 return context.getString(R.string.export_cannot_open, name);
             }
-            return context.getString(R.string.export_requested, name);
+            return context.getString(backup ? R.string.backup_requested
+                    : R.string.export_requested, name);
         }
     }
 

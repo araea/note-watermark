@@ -154,14 +154,29 @@ final class Remote {
         }
     }
 
+    /** Hands the chosen note ids to the framework, for when the app cannot reach this provider. */
+    static void publishSelection(String pkg, String ids) {
+        XposedService bound = service;
+        if (bound == null || pkg == null) return;
+        try {
+            bound.getRemotePreferences(GROUP).edit()
+                    .putString(ConfigContract.KEY_REMOTE_SELECTION_PREFIX + pkg,
+                            ids == null ? "" : ids)
+                    .apply();
+        } catch (Throwable t) {
+            // the module provider remains the primary carrier
+        }
+    }
+
     /** Leaves an export request for the app to find when it next starts. */
-    static void publishExportRequest(NotesApp app, long time) {
+    static void publishExportRequest(NotesApp app, long time, String kind) {
         XposedService bound = service;
         if (bound == null) return;
         try {
             bound.getRemotePreferences(GROUP).edit()
                     .putString(ConfigContract.KEY_EXPORT_TARGET, app.pkg)
                     .putLong(ConfigContract.KEY_EXPORT_REQUEST, time)
+                    .putString(ConfigContract.KEY_EXPORT_KIND, kind == null ? "" : kind)
                     .apply();
         } catch (Throwable t) {
             // the module provider remains the other way to carry it

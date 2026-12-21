@@ -13,10 +13,12 @@ import java.io.OutputStream;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
@@ -59,51 +61,126 @@ final class NoteExporter {
     private NoteExporter() {
     }
 
+    /** One selectable note shown by the picker. */
+    static final class Item {
+        final String id, title, folder;
+        final long updated;
+        final boolean encrypted, recycled;
+
+        Item(String id, String title, String folder, long updated, boolean encrypted, boolean recycled) {
+            this.id = id;
+            this.title = title;
+            this.folder = folder;
+            this.updated = updated;
+            this.encrypted = encrypted;
+            this.recycled = recycled;
+        }
+    }
+
+    /** Metadata of every note the app can export, newest first. */
+    static List<Item> list(Context context) {
+        List<Item> result = new ArrayList<Item>();
+        if (context == null) return result;
+        File dbFile = context.getDatabasePath(DB_NAME);
+        if (!dbFile.isFile()) return result;
+        SQLiteDatabase db = openDatabase(dbFile);
+        try {
+            Map<String, String> folders = readFolders(db);
+            Cursor cursor = null;
+            try {
+                cursor = db.rawQuery("SELECT local_id, folder_id, title, state, encrypted,"
+                        + " update_time, substr(text, 1, 160) FROM " + TABLE_NOTES
+                        + " WHERE deleted = 0 ORDER BY update_time DESC", null);
+            } catch (Throwable newerSchema) {
+                try {
+                    cursor = db.rawQuery("SELECT local_id, folder_id, title, state, 0,"
+                            + " update_time, substr(text, 1, 160) FROM " + TABLE_NOTES
+                            + " WHERE deleted = 0 ORDER BY update_time DESC", null);
+                } catch (Throwable oldSchema) {
+                    cursor = db.rawQuery("SELECT local_id, folder_id, title, state, 0,"
+                            + " 0, '' FROM " + TABLE_NOTES, null);
+                }
+            }
+            try {
+                while (cursor.moveToNext()) {
+                    String id = cursor.getString(0);
+                    if (TextUtils.isEmpty(id)) continue;
+                    int state = cursor.getInt(3);
+                    String folder = state == STATE_RECYCLED ? DIR_RECYCLED : folders.get(cursor.getString(1));
+                    if (TextUtils.isEmpty(folder)) folder = DIR_UNKNOWN;
+                    String title = displayTitle(cursor.getString(2), cursor.getString(6));
+                    result.add(new Item(id, title, folder, cursor.getLong(5),
+                            cursor.getInt(4) != 0, state == STATE_RECYCLED));
+                }
+            } finally {
+                cursor.close();
+            }
+        } catch (Throwable t) {
+            Main.log("could not list notes: " + t);
+        } finally {
+            db.close();
+        }
+        return result;
+    }
+
     static ExportKit.Result export(Context context) {
+        return export(context, null);
+    }
+
+    /** Exports all notes, or only the ids in {@code selected} when it is non-empty. */
+    static ExportKit.Result export(Context context, Set<String> selected) {
         if (context == null) {
             return new ExportKit.Result(false, "导出失败：没有可用的便签上下文", "");
         }
         try {
-            return exportOrThrow(context);
+            return exportOrThrow(context, selected);
         } catch (Throwable t) {
             return new ExportKit.Result(false, "导出失败：" + t, "");
         }
     }
 
-    private static ExportKit.Result exportOrThrow(Context context) throws Exception {
+    private static ExportKit.Result exportOrThrow(Context context, Set<String> selected) throws Exception {
         File dbFile = context.getDatabasePath(DB_NAME);
         if (!dbFile.isFile()) {
             return new ExportKit.Result(false, "导出失败：找不到便签数据库", "");
         }
 
         SQLiteDatabase db = openDatabase(dbFile);
-        List<Note> notes;
-        Map<String, String> folders;
         try {
-            folders = readFolders(db);
-            notes = readNotes(db, folders);
-            String name = "便签导出_" + ExportKit.stamp() + ".zip";
-            ExportKit.Sink sink = ExportKit.openDownload(context, name);
-            try {
-                writeArchive(context, db, sink.stream, notes);
-                sink.finish();
-            } catch (Throwable t) {
-                sink.abort();
-                throw t instanceof Exception ? (Exception) t : new RuntimeException(t);
-            }
-
-            int skipped = 0;
+            Map<String, String> folders = readFolders(db);
+            List<Note> notes = readNotes(db, folders, selected);
+            int total = 0;
             for (Note note : notes) {
-                if (note.encrypted) {
-                    skipped++;
+                if (!note.encrypted) total++;
+            }
+            if (!ExportProgress.begin(total)) {
+                return new ExportKit.Result(false, "正在导出，请稍候", "");
+            }
+            try {
+                String name = "便签导出_" + ExportKit.stamp() + ".zip";
+                ExportKit.Sink sink = ExportKit.openDownload(context, name);
+                Summary summary;
+                try {
+                    summary = writeArchive(context, db, sink.stream, notes, total);
+                    sink.finish();
+                } catch (Throwable t) {
+                    sink.abort();
+                    throw t instanceof Exception ? (Exception) t : new RuntimeException(t);
                 }
+
+                String message;
+                if (summary.cancelled) {
+                    message = "已取消，已导出 " + summary.exported + " 条便签到 " + sink.path;
+                } else {
+                    message = "已导出 " + summary.exported + " 条便签到 " + sink.path;
+                }
+                if (summary.encrypted > 0) {
+                    message += "（跳过 " + summary.encrypted + " 条加密便签）";
+                }
+                return new ExportKit.Result(true, message, sink.path);
+            } finally {
+                ExportProgress.finish();
             }
-            String message = "已导出 " + (notes.size() - skipped) + " 条便签到 "
-                    + sink.path;
-            if (skipped > 0) {
-                message += "（跳过 " + skipped + " 条加密便签）";
-            }
-            return new ExportKit.Result(true, message, sink.path);
         } finally {
             db.close();
         }
@@ -148,13 +225,17 @@ final class NoteExporter {
      * Reads note metadata only. The bodies are fetched one note at a time later
      * on, so a single very long note can never overflow the cursor window.
      */
-    private static List<Note> readNotes(SQLiteDatabase db, Map<String, String> folders) {
+    private static List<Note> readNotes(SQLiteDatabase db, Map<String, String> folders,
+            Set<String> selected) {
         List<Note> result = new ArrayList<Note>();
         Cursor cursor = queryNotes(db);
         try {
             while (cursor.moveToNext()) {
                 String id = cursor.getString(0);
                 if (TextUtils.isEmpty(id) || cursor.getInt(5) != 0) {
+                    continue;
+                }
+                if (selected != null && !selected.isEmpty() && !selected.contains(id)) {
                     continue;
                 }
                 Note note = new Note();
@@ -194,12 +275,29 @@ final class NoteExporter {
     }
 
     private static void readBody(SQLiteDatabase db, Note note) {
-        Cursor cursor = db.rawQuery("SELECT text, raw_text FROM " + TABLE_NOTES
-                + " WHERE local_id = ?", new String[] { note.id });
+        Cursor cursor = null;
+        try {
+            cursor = db.rawQuery("SELECT text, raw_text, html_text FROM " + TABLE_NOTES
+                    + " WHERE local_id = ?", new String[] { note.id });
+        } catch (Throwable newerSchema) {
+            try {
+                cursor = db.rawQuery("SELECT text, raw_text, '' FROM " + TABLE_NOTES
+                        + " WHERE local_id = ?", new String[] { note.id });
+            } catch (Throwable oldSchema) {
+                try {
+                    cursor = db.rawQuery("SELECT text, '' , '' FROM " + TABLE_NOTES
+                            + " WHERE local_id = ?", new String[] { note.id });
+                } catch (Throwable failed) {
+                    return;
+                }
+            }
+        }
         try {
             if (cursor.moveToFirst()) {
                 note.text = ExportKit.emptyIfNull(cursor.getString(0));
-                note.html = ExportKit.emptyIfNull(cursor.getString(1));
+                String raw = ExportKit.emptyIfNull(cursor.getString(1));
+                String html = ExportKit.emptyIfNull(cursor.getString(2));
+                note.html = raw.trim().length() > 0 ? raw : html;
             }
         } catch (Throwable t) {
             note.text = "（这条便签的正文过大，未能读取）";
@@ -211,25 +309,35 @@ final class NoteExporter {
 
     // ---------------------------------------------------------------- writing
 
-    private static void writeArchive(Context context, SQLiteDatabase db,
-            OutputStream out, List<Note> notes) throws Exception {
+    private static final class Summary {
+        int exported, encrypted, attachments;
+        boolean cancelled;
+    }
+
+    private static Summary writeArchive(Context context, SQLiteDatabase db,
+            OutputStream out, List<Note> notes, int total) throws Exception {
+        Summary summary = new Summary();
         ZipOutputStream zip = new ZipOutputStream(out, Charset.forName("UTF-8"));
         try {
             // Keeps a stable 001, 002, … per category and makes names unique.
             Map<String, Integer> counters = new HashMap<String, Integer>();
             Map<String, Integer> perFolder = new LinkedHashMap<String, Integer>();
-            int attachments = 0;
-            int skipped = 0;
 
             for (Note note : notes) {
                 if (note.encrypted) {
-                    skipped++;
+                    summary.encrypted++;
                     continue;
+                }
+                if (ExportProgress.cancelled()) {
+                    summary.cancelled = true;
+                    break;
                 }
                 Integer seen = perFolder.get(note.folder);
                 perFolder.put(note.folder, seen == null ? 1 : seen + 1);
 
                 readBody(db, note);
+                String title = displayTitle(note);
+                ExportProgress.step(summary.exported, total, title);
                 Integer used = counters.get(note.folder);
                 int index = used == null ? 1 : used + 1;
                 counters.put(note.folder, index);
@@ -238,19 +346,22 @@ final class NoteExporter {
                 String base = ExportKit.sanitize(note.folder) + "/" + name;
                 ExportKit.writeEntry(zip, base + ".txt", plainText(note).getBytes("UTF-8"));
                 Map<String, String> files = new HashMap<String, String>();
-                attachments += writeAttachments(context, zip, base + "_附件/", note, files);
+                summary.attachments += writeAttachments(context, zip, base + "_附件/", note, files);
                 if (note.html.trim().length() > 0) {
                     String body = linkAttachments(note.html, name + "_附件/", files);
                     ExportKit.writeEntry(zip, base + ".html", htmlDocument(note, body).getBytes("UTF-8"));
                 }
+                summary.exported++;
+                ExportProgress.step(summary.exported, total, title);
             }
 
             ExportKit.writeEntry(zip, "导出说明.txt",
-                    readme(notes.size(), skipped, attachments, perFolder).getBytes("UTF-8"));
+                    readme(notes.size(), summary, perFolder).getBytes("UTF-8"));
         } finally {
             zip.finish();
             zip.close();
         }
+        return summary;
     }
 
     /**
@@ -266,7 +377,7 @@ final class NoteExporter {
             return 0;
         }
         int count = 0;
-        byte[] buffer = new byte[8192];
+        byte[] buffer = new byte[64 * 1024];
         for (File file : files) {
             if (!file.isFile() || file.length() == 0) {
                 continue;
@@ -333,20 +444,22 @@ final class NoteExporter {
                 + body + "\n</body>\n</html>\n";
     }
 
-    private static String readme(int total, int skipped, int attachments,
-            Map<String, Integer> perFolder) {
+    private static String readme(int total, Summary summary, Map<String, Integer> perFolder) {
         StringBuilder sb = new StringBuilder();
         sb.append("ColorOS 便签导出\n");
         sb.append("================\n\n");
         sb.append("导出时间：").append(ExportKit.time(System.currentTimeMillis())).append('\n');
         sb.append("导出工具：素笺（note-watermark）\n\n");
         sb.append("便签总数：").append(total).append('\n');
-        sb.append("已导出：").append(total - skipped).append('\n');
-        if (skipped > 0) {
-            sb.append("已跳过：").append(skipped)
+        sb.append("已导出：").append(summary.exported).append('\n');
+        if (summary.encrypted > 0) {
+            sb.append("已跳过：").append(summary.encrypted)
                     .append(" 条加密便签（内容仍留在便签应用中）\n");
         }
-        sb.append("附件文件：").append(attachments).append('\n');
+        if (summary.cancelled) {
+            sb.append("状态：已取消（未写出的便签仍留在便签应用中）\n");
+        }
+        sb.append("附件文件：").append(summary.attachments).append('\n');
         sb.append("\n分类：\n");
         for (Map.Entry<String, Integer> entry : perFolder.entrySet()) {
             sb.append("  ").append(entry.getKey()).append("  ")
@@ -369,6 +482,21 @@ final class NoteExporter {
             String trimmed = line.trim();
             if (trimmed.length() > 0) {
                 return trimmed;
+            }
+        }
+        return UNTITLED;
+    }
+
+    private static String displayTitle(String title, String snippet) {
+        if (!TextUtils.isEmpty(title) && title.trim().length() > 0) {
+            return title.trim();
+        }
+        if (snippet != null) {
+            for (String line : snippet.split("\n")) {
+                String trimmed = line.trim();
+                if (trimmed.length() > 0) {
+                    return trimmed.length() > 60 ? trimmed.substring(0, 60) : trimmed;
+                }
             }
         }
         return UNTITLED;

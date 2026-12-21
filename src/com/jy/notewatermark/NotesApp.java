@@ -43,9 +43,35 @@ final class NotesApp {
         return null;
     }
 
+    private Uri base(String segment) {
+        return Uri.parse("content://" + authority + "/" + segment);
+    }
+
     /** Querying this is intercepted by the hook, which runs the export and answers with its outcome. */
     Uri exportUri() {
-        return Uri.parse("content://" + authority + "/" + ConfigContract.EXPORT_SEGMENT);
+        return base(ConfigContract.EXPORT_SEGMENT);
+    }
+
+    /** Same door, asking for the app data backup instead of the note archive. */
+    Uri backupUri() {
+        return exportUri().buildUpon()
+                .appendQueryParameter(ConfigContract.PARAM_KIND, ConfigContract.KIND_BACKUP)
+                .build();
+    }
+
+    /** Lists the notes this app can export. */
+    Uri listUri() {
+        return base(ConfigContract.LIST_SEGMENT);
+    }
+
+    /** The live progress of the export or backup running in this app. */
+    Uri progressUri() {
+        return base(ConfigContract.PROGRESS_SEGMENT);
+    }
+
+    /** Asks the running job in this app to stop. */
+    Uri cancelUri() {
+        return base(ConfigContract.CANCEL_SEGMENT);
     }
 
     /**
@@ -54,7 +80,7 @@ final class NotesApp {
      * from the module otherwise. Hooks from before 4.1 ignore the parameters.
      */
     Uri statusUri(String text, boolean keepBlank) {
-        return Uri.parse("content://" + authority + "/" + ConfigContract.STATUS_SEGMENT).buildUpon()
+        return base(ConfigContract.STATUS_SEGMENT).buildUpon()
                 .appendQueryParameter(ConfigContract.PARAM_TEXT, text)
                 .appendQueryParameter(ConfigContract.PARAM_KEEP_BLANK, keepBlank ? "1" : "0")
                 .build();

@@ -3,7 +3,7 @@
 set -euo pipefail
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 OUT="$ROOT/build/tiptap-check"
-ANDROID_JAR=/data/data/com.termux/files/home/android/platform/android-35/android.jar
+ANDROID_JAR=/data/data/com.termux/files/home/dev/android/platform/android-35/android.jar
 rm -rf "$OUT" && mkdir -p "$OUT"
 javac -classpath "$ANDROID_JAR" -encoding UTF-8 -nowarn -d "$OUT" \
   "$ROOT/src/com/jy/notewatermark/Tiptap.java" "$ROOT/src/com/jy/notewatermark/ExportKit.java" \

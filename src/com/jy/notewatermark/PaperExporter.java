@@ -62,18 +62,76 @@ final class PaperExporter {
     private PaperExporter() {
     }
 
+    /** One selectable note shown by the picker. */
+    static final class Item {
+        final String id, title, folder;
+        final long updated;
+        final boolean encrypted, recycled;
+
+        Item(String id, String title, String folder, long updated, boolean encrypted, boolean recycled) {
+            this.id = id;
+            this.title = title;
+            this.folder = folder;
+            this.updated = updated;
+            this.encrypted = encrypted;
+            this.recycled = recycled;
+        }
+    }
+
+    /** Metadata of every note the app can export, newest first. */
+    static List<Item> list(Context context) {
+        List<Item> result = new ArrayList<Item>();
+        if (context == null) return result;
+        File dbFile = context.getDatabasePath(DB_NAME);
+        if (!dbFile.isFile()) return result;
+        SQLiteDatabase db = openDatabase(dbFile);
+        try {
+            Map<String, Notebook> notebooks = readNotebooks(db);
+            Cursor cursor = db.rawQuery("SELECT note_id, notebook_id, title, encrypted, deleted,"
+                    + " recycle_time, update_time, substr(plain_text, 1, 160) FROM notes"
+                    + " ORDER BY update_time DESC", null);
+            try {
+                while (cursor.moveToNext()) {
+                    String id = cursor.getString(0);
+                    if (TextUtils.isEmpty(id) || cursor.getInt(4) != 0) continue;
+                    Notebook notebook = notebooks.get(cursor.getString(1));
+                    boolean recycled = cursor.getLong(5) > 0;
+                    String folder = recycled ? DIR_RECYCLED
+                            : notebook != null && !notebook.deleted
+                                    ? directory(notebook, notebooks) : DIR_UNFILED;
+                    String title = displayTitle(cursor.getString(2), cursor.getString(7));
+                    boolean encrypted = cursor.getInt(3) != 0
+                            || (notebook != null && notebook.encrypted);
+                    result.add(new Item(id, title, folder, cursor.getLong(6), encrypted, recycled));
+                }
+            } finally {
+                cursor.close();
+            }
+        } catch (Throwable t) {
+            Main.log("could not list notes: " + t);
+        } finally {
+            db.close();
+        }
+        return result;
+    }
+
     static ExportKit.Result export(Context context) {
+        return export(context, null);
+    }
+
+    /** Exports all notes, or only the ids in {@code selected} when it is non-empty. */
+    static ExportKit.Result export(Context context, Set<String> selected) {
         if (context == null) {
             return new ExportKit.Result(false, "导出失败：没有可用的笔记上下文", "");
         }
         try {
-            return exportOrThrow(context);
+            return exportOrThrow(context, selected);
         } catch (Throwable t) {
             return new ExportKit.Result(false, "导出失败：" + t, "");
         }
     }
 
-    private static ExportKit.Result exportOrThrow(Context context) throws Exception {
+    private static ExportKit.Result exportOrThrow(Context context, Set<String> selected) throws Exception {
         File dbFile = context.getDatabasePath(DB_NAME);
         if (!dbFile.isFile()) {
             return new ExportKit.Result(false, "导出失败：找不到笔记数据库", "");
@@ -83,25 +141,37 @@ final class PaperExporter {
         try {
             Map<String, Notebook> notebooks = readNotebooks(db);
             Map<String, List<String>> tags = readTags(db);
-            List<Note> notes = readNotes(db, notebooks);
-
-            String name = "笔记导出_" + ExportKit.stamp() + ".zip";
-            ExportKit.Sink sink = ExportKit.openDownload(context, name);
-            Summary summary;
+            List<Note> notes = readNotes(db, notebooks, selected);
+            int total = 0;
+            for (Note note : notes) {
+                if (!note.encrypted) total++;
+            }
+            if (!ExportProgress.begin(total)) {
+                return new ExportKit.Result(false, "正在导出，请稍候", "");
+            }
             try {
-                summary = writeArchive(context, db, sink.stream, notes, notebooks, tags);
-                sink.finish();
-            } catch (Throwable t) {
-                sink.abort();
-                throw t instanceof Exception ? (Exception) t : new RuntimeException(t);
-            }
+                String name = "笔记导出_" + ExportKit.stamp() + ".zip";
+                ExportKit.Sink sink = ExportKit.openDownload(context, name);
+                Summary summary;
+                try {
+                    summary = writeArchive(context, db, sink.stream, notes, notebooks, tags);
+                    sink.finish();
+                } catch (Throwable t) {
+                    sink.abort();
+                    throw t instanceof Exception ? (Exception) t : new RuntimeException(t);
+                }
 
-            StringBuilder message = new StringBuilder("已导出 " + summary.exported + " 条笔记（"
-                    + summary.notebooksUsed + " 个笔记库）到 " + sink.path);
-            if (summary.encrypted > 0) {
-                message.append("（跳过 ").append(summary.encrypted).append(" 条加密笔记）");
+                StringBuilder message = new StringBuilder(summary.cancelled
+                        ? "已取消，已导出 " + summary.exported + " 条笔记（"
+                        : "已导出 " + summary.exported + " 条笔记（");
+                message.append(summary.notebooksUsed).append(" 个笔记库）到 ").append(sink.path);
+                if (summary.encrypted > 0) {
+                    message.append("（跳过 ").append(summary.encrypted).append(" 条加密笔记）");
+                }
+                return new ExportKit.Result(true, message.toString(), sink.path);
+            } finally {
+                ExportProgress.finish();
             }
-            return new ExportKit.Result(true, message.toString(), sink.path);
         } finally {
             db.close();
         }
@@ -176,7 +246,8 @@ final class PaperExporter {
      * Reads note metadata only. The bodies are fetched one note at a time later on,
      * in chunks, so a single very long note can never overflow the cursor window.
      */
-    private static List<Note> readNotes(SQLiteDatabase db, Map<String, Notebook> notebooks) {
+    private static List<Note> readNotes(SQLiteDatabase db, Map<String, Notebook> notebooks,
+            Set<String> selected) {
         List<Note> result = new ArrayList<Note>();
         Cursor cursor = db.rawQuery("SELECT note_id, notebook_id, title, encrypted, deleted,"
                 + " recycle_time, create_time, update_time FROM notes ORDER BY update_time DESC", null);
@@ -184,6 +255,9 @@ final class PaperExporter {
             while (cursor.moveToNext()) {
                 String id = cursor.getString(0);
                 if (TextUtils.isEmpty(id) || cursor.getInt(4) != 0) {
+                    continue;
+                }
+                if (selected != null && !selected.isEmpty() && !selected.contains(id)) {
                     continue;
                 }
                 Note note = new Note();
@@ -234,6 +308,7 @@ final class PaperExporter {
 
     private static final class Summary {
         int exported, encrypted, notebooksUsed, attachments, plainOnly;
+        boolean cancelled;
     }
 
     /** Where one note lands in the archive; decided for all notes before any is written, so mentions can link. */
@@ -294,11 +369,18 @@ final class PaperExporter {
         ZipOutputStream zip = new ZipOutputStream(out, Charset.forName("UTF-8"));
         try {
             ClassLoader loader = context.getClassLoader();
-            byte[] buffer = new byte[8192];
+            byte[] buffer = new byte[64 * 1024];
+            int total = slots.size();
             for (Slot slot : slots) {
+                if (ExportProgress.cancelled()) {
+                    summary.cancelled = true;
+                    break;
+                }
                 Note note = slot.note;
                 String text = slot.text != null ? slot.text
                         : new String(readColumn(db, "plain_text", note.id), "UTF-8");
+                String title = displayTitle(note, text);
+                ExportProgress.step(summary.exported, total, title);
                 String document = decode(readColumn(db, "tiptap_json", note.id), loader);
                 String base = slot.directory + "/" + slot.name;
 
@@ -324,6 +406,7 @@ final class PaperExporter {
                             htmlDocument(note, text, body).getBytes("UTF-8"));
                 }
                 summary.exported++;
+                ExportProgress.step(summary.exported, total, title);
             }
 
             for (Integer count : perDirectory.values()) {
@@ -550,6 +633,9 @@ final class PaperExporter {
             sb.append("仅纯文本：").append(summary.plainOnly)
                     .append(" 条（排版无法还原，.html 里只有文字）\n");
         }
+        if (summary.cancelled) {
+            sb.append("状态：已取消（未写出的笔记仍留在笔记应用中）\n");
+        }
         sb.append("附件文件：").append(summary.attachments).append('\n');
         sb.append("\n笔记库：\n");
         for (Map.Entry<String, Integer> entry : perDirectory.entrySet()) {
@@ -586,6 +672,21 @@ final class PaperExporter {
             String trimmed = line.trim();
             if (trimmed.length() > 0) {
                 return trimmed;
+            }
+        }
+        return ExportKit.UNTITLED;
+    }
+
+    private static String displayTitle(String title, String snippet) {
+        if (!TextUtils.isEmpty(title) && title.trim().length() > 0) {
+            return title.trim();
+        }
+        if (snippet != null) {
+            for (String line : snippet.split("\n")) {
+                String trimmed = line.trim();
+                if (trimmed.length() > 0) {
+                    return trimmed.length() > 60 ? trimmed.substring(0, 60) : trimmed;
+                }
             }
         }
         return ExportKit.UNTITLED;

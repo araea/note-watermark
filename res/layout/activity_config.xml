@@ -6,10 +6,11 @@
 
     Status  - one item per installed notes app: the module either works (quiet) or says
               what to do (loud).
-    Share   - preview first, then the three outcomes as a radio list, then the text
-              field when the custom line is chosen. The preview sits right above the
-              control that changes it.
-    Export  - a single item: one filled button for the newer app, a tonal one for the other.
+    Share   - preview first, then the three outcomes as a compact radio list, then the
+              text field when the custom line is chosen. The preview sits right above the
+              control that changes it; one supporting line explains the chosen outcome.
+    Export  - one row per installed app: export button plus a selection button, then a
+              backup row, live progress with cancel, and the outcome line.
     Update  - this app's version, said quietly, and whether it looks for new ones by itself.
               A new version also gets its own card above everything else (item_update).
 -->
@@ -155,7 +156,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="@dimen/space_md"
                                     android:orientation="vertical"
-                                    android:padding="@dimen/space_xl">
+                                    android:padding="@dimen/space_lg">
 
                                     <TextView
                                         android:id="@+id/sampleTitle"
@@ -176,7 +177,7 @@
                                         android:id="@+id/previewFooter"
                                         android:layout_width="match_parent"
                                         android:layout_height="wrap_content"
-                                        android:layout_marginTop="@dimen/space_xl"
+                                        android:layout_marginTop="@dimen/space_lg"
                                         android:orientation="vertical">
 
                                         <View
@@ -199,13 +200,13 @@
                                     style="@style/Text.Sujian.Caption"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginTop="@dimen/space_md"
+                                    android:layout_marginTop="@dimen/space_sm"
                                     android:text="@string/preview_note" />
                             </LinearLayout>
                         </com.google.android.material.listitem.ListItemCardView>
                     </com.google.android.material.listitem.ListItemLayout>
 
-                    <!-- Three outcomes, one radio list: every choice says what it does. -->
+                    <!-- Three outcomes, one radio list; the supporting line below names the result. -->
                     <com.google.android.material.listitem.ListItemLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content">
@@ -223,26 +224,14 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content" />
 
-                                <LinearLayout
+                                <TextView
+                                    style="@style/Widget.Sujian.Label"
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_marginLeft="@dimen/space_lg"
                                     android:layout_weight="1"
                                     android:duplicateParentState="true"
-                                    android:orientation="vertical">
-
-                                    <TextView
-                                        style="@style/Widget.Sujian.Label"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:text="@string/mode_hidden" />
-
-                                    <TextView
-                                        style="@style/Widget.Sujian.Supporting"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:text="@string/mode_hidden_detail" />
-                                </LinearLayout>
+                                    android:text="@string/mode_hidden" />
                             </LinearLayout>
                         </com.jy.notewatermark.ChoiceItem>
                     </com.google.android.material.listitem.ListItemLayout>
@@ -264,26 +253,14 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content" />
 
-                                <LinearLayout
+                                <TextView
+                                    style="@style/Widget.Sujian.Label"
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_marginLeft="@dimen/space_lg"
                                     android:layout_weight="1"
                                     android:duplicateParentState="true"
-                                    android:orientation="vertical">
-
-                                    <TextView
-                                        style="@style/Widget.Sujian.Label"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:text="@string/mode_blank" />
-
-                                    <TextView
-                                        style="@style/Widget.Sujian.Supporting"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:text="@string/mode_blank_detail" />
-                                </LinearLayout>
+                                    android:text="@string/mode_blank" />
                             </LinearLayout>
                         </com.jy.notewatermark.ChoiceItem>
                     </com.google.android.material.listitem.ListItemLayout>
@@ -305,66 +282,64 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content" />
 
-                                <LinearLayout
+                                <TextView
+                                    style="@style/Widget.Sujian.Label"
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_marginLeft="@dimen/space_lg"
                                     android:layout_weight="1"
                                     android:duplicateParentState="true"
-                                    android:orientation="vertical">
-
-                                    <TextView
-                                        style="@style/Widget.Sujian.Label"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:text="@string/mode_custom" />
-
-                                    <TextView
-                                        style="@style/Widget.Sujian.Supporting"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:text="@string/mode_custom_detail" />
-                                </LinearLayout>
+                                    android:text="@string/mode_custom" />
                             </LinearLayout>
                         </com.jy.notewatermark.ChoiceItem>
                     </com.google.android.material.listitem.ListItemLayout>
+                </LinearLayout>
 
-                    <com.google.android.material.listitem.ListItemLayout
-                        android:id="@+id/inputItem"
+                <TextView
+                    android:id="@+id/modeDetail"
+                    style="@style/Text.Sujian.Body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingLeft="@dimen/space_lg"
+                    android:paddingTop="@dimen/space_sm"
+                    android:paddingRight="@dimen/space_lg" />
+
+                <com.google.android.material.listitem.ListItemLayout
+                    android:id="@+id/inputItem"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_md"
+                    android:visibility="gone">
+
+                    <com.google.android.material.listitem.ListItemCardView
+                        style="@style/Widget.Sujian.Segment"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:visibility="gone">
+                        app:contentPaddingBottom="@dimen/space_lg"
+                        app:contentPaddingTop="@dimen/space_lg">
 
-                        <com.google.android.material.listitem.ListItemCardView
-                            style="@style/Widget.Sujian.Segment"
+                        <com.google.android.material.textfield.TextInputLayout
+                            android:id="@+id/inputLayout"
+                            style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            app:contentPaddingBottom="@dimen/space_lg"
-                            app:contentPaddingTop="@dimen/space_lg">
+                            android:hint="@string/watermark_hint"
+                            app:counterEnabled="true"
+                            app:counterMaxLength="80"
+                            app:endIconMode="clear_text"
+                            app:helperText="@string/mode_custom_empty"
+                            app:helperTextEnabled="true">
 
-                            <com.google.android.material.textfield.TextInputLayout
-                                android:id="@+id/inputLayout"
-                                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                            <com.google.android.material.textfield.TextInputEditText
+                                android:id="@+id/watermarkInput"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:hint="@string/watermark_hint"
-                                app:counterEnabled="true"
-                                app:counterMaxLength="80"
-                                app:endIconMode="clear_text"
-                                app:helperText="@string/mode_custom_empty"
-                                app:helperTextEnabled="true">
-
-                                <com.google.android.material.textfield.TextInputEditText
-                                    android:id="@+id/watermarkInput"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:imeOptions="actionDone"
-                                    android:inputType="text"
-                                    android:saveEnabled="false" />
-                            </com.google.android.material.textfield.TextInputLayout>
-                        </com.google.android.material.listitem.ListItemCardView>
-                    </com.google.android.material.listitem.ListItemLayout>
-                </LinearLayout>
+                                android:imeOptions="actionDone"
+                                android:inputType="text"
+                                android:saveEnabled="false" />
+                        </com.google.android.material.textfield.TextInputLayout>
+                    </com.google.android.material.listitem.ListItemCardView>
+                </com.google.android.material.listitem.ListItemLayout>
 
                 <TextView
                     android:id="@+id/applyHint"
@@ -445,33 +420,144 @@
                                     android:text="@string/export_privacy" />
                             </LinearLayout>
 
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/exportPaper"
-                                style="@style/Widget.Sujian.Export"
+                            <LinearLayout
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="@dimen/space_lg"
-                                android:text="@string/export_action_paper"
-                                app:icon="@drawable/ic_export" />
+                                android:baselineAligned="false"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
 
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/exportNotes"
-                                style="@style/Widget.Sujian.Export.Tonal"
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/exportPaper"
+                                    style="@style/Widget.Sujian.Export"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="@string/export_action_paper"
+                                    app:icon="@drawable/ic_export" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/pickPaper"
+                                    style="@style/Widget.Sujian.Export.Select"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginLeft="@dimen/space_sm"
+                                    android:text="@string/export_select_action"
+                                    app:icon="@drawable/ic_select"
+                                    app:iconPadding="@dimen/space_xs"
+                                    app:iconSize="18dp" />
+                            </LinearLayout>
+
+                            <LinearLayout
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="@dimen/space_sm"
-                                android:text="@string/export_action_notes"
-                                app:icon="@drawable/ic_export" />
+                                android:baselineAligned="false"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
 
-                            <com.google.android.material.progressindicator.LinearProgressIndicator
-                                android:id="@+id/exportProgress"
-                                style="@style/Widget.Material3Expressive.LinearProgressIndicator.Wavy"
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/exportNotes"
+                                    style="@style/Widget.Sujian.Export.Tonal"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:text="@string/export_action_notes"
+                                    app:icon="@drawable/ic_export" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/pickNotes"
+                                    style="@style/Widget.Sujian.Export.Select"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginLeft="@dimen/space_sm"
+                                    android:text="@string/export_select_action"
+                                    app:icon="@drawable/ic_select"
+                                    app:iconPadding="@dimen/space_xs"
+                                    app:iconSize="18dp" />
+                            </LinearLayout>
+
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="@dimen/hairline"
+                                android:layout_marginTop="@dimen/space_lg"
+                                android:background="?attr/colorOutlineVariant" />
+
+                            <LinearLayout
+                                android:id="@+id/backupRow"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="@dimen/space_md"
-                                android:importantForAccessibility="no"
-                                android:indeterminate="true"
-                                android:visibility="gone" />
+                                android:layout_marginLeft="-8dp"
+                                android:layout_marginRight="-8dp"
+                                android:background="?attr/selectableItemBackground"
+                                android:clickable="true"
+                                android:focusable="true"
+                                android:gravity="center_vertical"
+                                android:minHeight="@dimen/touch_target"
+                                android:orientation="horizontal"
+                                android:paddingLeft="@dimen/space_sm"
+                                android:paddingRight="@dimen/space_sm">
+
+                                <ImageView
+                                    android:layout_width="24dp"
+                                    android:layout_height="24dp"
+                                    android:importantForAccessibility="no"
+                                    android:src="@drawable/ic_backup" />
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginLeft="@dimen/space_md"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        style="@style/Widget.Sujian.Label"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:text="@string/backup_row_title" />
+
+                                    <TextView
+                                        style="@style/Widget.Sujian.Supporting"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="wrap_content"
+                                        android:text="@string/backup_row_body" />
+                                </LinearLayout>
+
+                                <ImageView
+                                    android:layout_width="24dp"
+                                    android:layout_height="24dp"
+                                    android:importantForAccessibility="no"
+                                    android:src="@drawable/ic_chevron_right" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:id="@+id/exportProgressRow"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/space_sm"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:visibility="gone">
+
+                                <com.google.android.material.progressindicator.LinearProgressIndicator
+                                    android:id="@+id/exportProgress"
+                                    style="@style/Widget.Material3Expressive.LinearProgressIndicator.Wavy"
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_weight="1"
+                                    android:importantForAccessibility="no"
+                                    android:indeterminate="true" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/cancelExport"
+                                    style="@style/Widget.Sujian.Update.Text"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginLeft="@dimen/space_sm"
+                                    android:text="@string/export_cancel" />
+                            </LinearLayout>
 
                             <TextView
                                 android:id="@+id/exportStatus"

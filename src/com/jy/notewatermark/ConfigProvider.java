@@ -2,7 +2,6 @@ package com.jy.notewatermark;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
-import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
@@ -20,20 +19,28 @@ public final class ConfigProvider extends ContentProvider {
         if (!ConfigContract.URI.getPath().equals(uri.getPath())) {
             throw new IllegalArgumentException("Unknown URI: " + uri);
         }
-
-        SharedPreferences prefs = getContext().getSharedPreferences(
+        String target = uri.getQueryParameter("target");
+        if (target == null) target = "";
+        android.content.SharedPreferences prefs = getContext().getSharedPreferences(
                 ConfigContract.PREFS, 0);
         MatrixCursor cursor = new MatrixCursor(new String[] {
                 ConfigContract.COLUMN_WATERMARK_TEXT,
                 ConfigContract.COLUMN_KEEP_BLANK_SPACE,
                 ConfigContract.COLUMN_EXPORT_REQUEST,
                 ConfigContract.COLUMN_EXPORT_TARGET,
+                ConfigContract.COLUMN_EXPORT_KIND,
+                ConfigContract.COLUMN_EXPORT_SELECTION_TARGET,
+                ConfigContract.COLUMN_EXPORT_SELECTION,
         });
         cursor.addRow(new Object[] {
                 prefs.getString(ConfigContract.KEY_WATERMARK_TEXT, ""),
                 prefs.getBoolean(ConfigContract.KEY_KEEP_BLANK_SPACE, true) ? 1 : 0,
                 prefs.getLong(ConfigContract.KEY_EXPORT_REQUEST, 0L),
                 prefs.getString(ConfigContract.KEY_EXPORT_TARGET, NotesApp.NOTES.pkg),
+                prefs.getString(ConfigContract.KEY_EXPORT_KIND, ""),
+                target,
+                target.isEmpty() ? ""
+                        : prefs.getString(ConfigContract.KEY_SELECTION_PREFIX + target, ""),
         });
         return cursor;
     }

@@ -45,6 +45,10 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".PickerActivity"
+            android:exported="false" />
+
         <provider
             android:name=".ConfigProvider"
             android:authorities="com.jy.notewatermark.settings"

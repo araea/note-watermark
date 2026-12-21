@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingBottom="@dimen/space_xl">
+
+    <com.google.android.material.bottomsheet.BottomSheetDragHandleView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <TextView
+        style="@style/Text.Sujian.Title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingLeft="@dimen/space_xl"
+        android:paddingRight="@dimen/space_xl"
+        android:text="@string/backup_title" />
+
+    <TextView
+        style="@style/Text.Sujian.Body"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_sm"
+        android:paddingLeft="@dimen/space_xl"
+        android:paddingRight="@dimen/space_xl"
+        android:text="@string/backup_body" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/backupPaper"
+        style="@style/Widget.Sujian.Export"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="@dimen/space_xl"
+        android:layout_marginTop="@dimen/space_lg"
+        android:layout_marginRight="@dimen/space_xl"
+        android:text="@string/backup_action_paper"
+        app:icon="@drawable/ic_backup"
+        xmlns:app="http://schemas.android.com/apk/res-auto" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/backupNotes"
+        style="@style/Widget.Sujian.Export.Tonal"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="@dimen/space_xl"
+        android:layout_marginTop="@dimen/space_sm"
+        android:layout_marginRight="@dimen/space_xl"
+        android:text="@string/backup_action_notes"
+        app:icon="@drawable/ic_backup"
+        xmlns:app="http://schemas.android.com/apk/res-auto" />
+
+    <TextView
+        style="@style/Text.Sujian.Caption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_md"
+        android:paddingLeft="@dimen/space_xl"
+        android:paddingRight="@dimen/space_xl"
+        android:text="@string/backup_restore_note" />
+</LinearLayout>

@@ -114,6 +114,15 @@
         <item name="android:singleLine">false</item>
     </style>
 
+    <style name="Widget.Sujian.Export.Select" parent="Widget.Material3Expressive.Button.TonalButton">
+        <item name="materialSizeOverlay">@style/SizeOverlay.Material3Expressive.Button.Medium</item>
+        <item name="android:minHeight">@dimen/touch_target</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:paddingLeft">@dimen/space_md</item>
+        <item name="android:paddingRight">@dimen/space_md</item>
+        <item name="android:singleLine">false</item>
+    </style>
+
     <!-- The update card's two actions; small, so they sit on one line at the card's end. -->
     <style name="Widget.Sujian.Update" parent="Widget.Material3Expressive.Button">
         <item name="android:minHeight">@dimen/touch_target</item>
