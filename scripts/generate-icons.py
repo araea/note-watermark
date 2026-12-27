@@ -56,6 +56,9 @@ def generate():
         'drawable/ic_launcher_background.xml': vector(layers['background'], gradients),
         'drawable/ic_launcher_foreground.xml': vector(layers['foreground'], gradients),
         'drawable/ic_launcher_monochrome.xml': vector(mono, {}),
+        'drawable/ic_brand_mark.xml': vector(layers['background'] + layers['foreground'],
+            gradients, size=54, viewport=72, translate=(-18, -18), clip=
+            'M40 18H68Q90 18 90 40V68Q90 90 68 90H40Q18 90 18 68V40Q18 18 40 18Z'),
         'mipmap-anydpi/ic_launcher.xml': vector(layers['background'] + layers['foreground'],
             gradients, size=48, viewport=72, translate=(-18, -18), clip=
             'M40 18H68Q90 18 90 40V68Q90 90 68 90H40Q18 90 18 68V40Q18 18 40 18Z'),

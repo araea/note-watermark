@@ -21,7 +21,6 @@ import android.widget.ListView;
 import android.widget.TextView;
 
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.color.DynamicColors;
 import com.google.android.material.loadingindicator.LoadingIndicator;
 import com.google.android.material.textfield.TextInputLayout;
 
@@ -29,7 +28,6 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -55,8 +53,10 @@ public final class PickerActivity extends Activity {
     private NotesApp app;
     private SharedPreferences prefs;
     private PickerIndex index = new PickerIndex(Collections.<PickerIndex.Row>emptyList());
-    private final List<PickerIndex.Row> shown = new ArrayList<PickerIndex.Row>();
-    private final Set<String> selected = new HashSet<String>();
+    private final PickerSelection selection = new PickerSelection(Collections.<PickerIndex.Row>emptyList());
+    /** Live read-only view of the chosen ids, kept for diagnostics and tests. */
+    private final Set<String> selected = selection.selectedIds();
+    private List<PickerIndex.Row> shown = Collections.emptyList();
     private ListView list;
     private View state;
     private LoadingIndicator loading;
@@ -80,7 +80,6 @@ public final class PickerActivity extends Activity {
     };
 
     @Override protected void onCreate(Bundle state) {
-        DynamicColors.applyToActivityIfAvailable(this);
         super.onCreate(state);
         app = NotesApp.forPackage(getIntent().getStringExtra(EXTRA_PKG));
         if (app == null) {
@@ -112,6 +111,7 @@ public final class PickerActivity extends Activity {
         com.google.android.material.appbar.MaterialToolbar toolbar = findViewById(R.id.pickToolbar);
         toolbar.setTitle(app == NotesApp.PAPER ? R.string.pick_title_paper : R.string.pick_title_notes);
         toolbar.setNavigationOnClickListener(v -> finish());
+        searchLayout.setHint(app == NotesApp.PAPER ? R.string.pick_search_hint : R.string.pick_search_folder);
         adapter = new Adapter();
         list.setAdapter(adapter);
     }
@@ -147,13 +147,16 @@ public final class PickerActivity extends Activity {
             // Show the last list at once, then refresh it without a spinner.
             loadingData = false;
             index = new PickerIndex(cacheRows);
+            index.warmUp();
+            selection.setAll(index.all());
             loaded = true;
             preloadSelection();
             filterNow();
             fetch(true);
             return;
         }
-        shown.clear();
+        shown = Collections.emptyList();
+        selection.setShown(shown);
         adapter.notifyDataSetChanged();
         showState(getString(R.string.pick_loading), true);
         renderCount();
@@ -216,6 +219,8 @@ public final class PickerActivity extends Activity {
                 cacheRows = rows;
                 cacheAt = System.currentTimeMillis();
                 index = new PickerIndex(rows);
+                index.warmUp();
+                selection.setAll(index.all());
                 if (silent && loaded) preserveSelection();
                 else preloadSelection();
                 loaded = true;
@@ -226,35 +231,17 @@ public final class PickerActivity extends Activity {
 
     /** Keeps an in-progress selection when the list refreshes quietly underneath it. */
     private void preserveSelection() {
-        Set<String> known = new HashSet<String>();
-        for (PickerIndex.Row row : index.all()) if (row.selectable()) known.add(row.id);
-        selected.retainAll(known);
+        selection.retainKnown();
     }
 
     private void preloadSelection() {
-        selected.clear();
-        String saved = prefs.getString(ConfigContract.KEY_SELECTION_PREFIX + app.pkg, "");
-        if (saved.trim().isEmpty()) {
-            for (PickerIndex.Row row : index.all()) {
-                if (row.selectable()) selected.add(row.id);
-            }
-        } else {
-            for (String line : saved.split("\n")) {
-                String id = line.trim();
-                if (!id.isEmpty()) selected.add(id);
-            }
-            // Drop ids that no longer exist, and never carry encrypted notes.
-            Set<String> known = new HashSet<String>();
-            for (PickerIndex.Row row : index.all()) known.add(row.id);
-            selected.retainAll(known);
-            for (PickerIndex.Row row : index.all()) if (!row.selectable()) selected.remove(row.id);
-        }
+        selection.loadSaved(prefs.getString(ConfigContract.KEY_SELECTION_PREFIX + app.pkg, ""));
     }
 
     private void filterNow() {
         String query = search.getText().toString().trim();
-        shown.clear();
-        shown.addAll(index.filter(query));
+        shown = index.filter(query);
+        selection.setShown(shown);
         adapter.notifyDataSetChanged();
         if (loadingData) {
             showState(getString(R.string.pick_loading), true);
@@ -308,21 +295,9 @@ public final class PickerActivity extends Activity {
     }
 
     private void renderCount() {
-        List<PickerIndex.Row> all = index.all();
-        int selectableTotal = 0;
-        int chosen = 0;
-        int visibleSelectable = 0;
-        boolean allVisibleChosen = true;
-        for (PickerIndex.Row row : all) {
-            if (!row.selectable()) continue;
-            selectableTotal++;
-            if (selected.contains(row.id)) chosen++;
-        }
-        for (PickerIndex.Row row : shown) {
-            if (!row.selectable()) continue;
-            visibleSelectable++;
-            if (!selected.contains(row.id)) allVisibleChosen = false;
-        }
+        int selectableTotal = selection.selectableTotal();
+        int chosen = selection.chosen();
+        int visibleSelectable = selection.visibleSelectable();
         String query = search.getText().toString().trim();
         if (chosen == 0 && selectableTotal > 0) {
             count.setText(R.string.pick_none_selected_hint);
@@ -332,7 +307,7 @@ public final class PickerActivity extends Activity {
             count.setText(getString(R.string.pick_count_filtered, shown.size(), chosen));
         }
         toggle.setVisibility(visibleSelectable > 0 ? View.VISIBLE : View.GONE);
-        toggle.setText(allVisibleChosen ? R.string.pick_none : R.string.pick_all);
+        toggle.setText(selection.allVisibleChosen() ? R.string.pick_none : R.string.pick_all);
         boolean ready = selectableTotal > 0 && !loadingData && !failed;
         done.setEnabled(ready);
         done.setAlpha(ready ? 1f : 0.38f);
@@ -342,39 +317,14 @@ public final class PickerActivity extends Activity {
     }
 
     private void toggleVisible() {
-        boolean allChosen = true;
-        for (PickerIndex.Row row : shown) {
-            if (row.selectable() && !selected.contains(row.id)) {
-                allChosen = false;
-                break;
-            }
-        }
-        for (PickerIndex.Row row : shown) {
-            if (!row.selectable()) continue;
-            if (allChosen) selected.remove(row.id);
-            else selected.add(row.id);
-        }
+        selection.toggleVisible();
         adapter.notifyDataSetChanged();
         renderCount();
     }
 
     private void store() {
-        int selectableTotal = 0;
-        int chosen = 0;
-        for (PickerIndex.Row row : index.all()) {
-            if (!row.selectable()) continue;
-            selectableTotal++;
-            if (selected.contains(row.id)) chosen++;
-        }
-        StringBuilder joined = new StringBuilder();
         // Choosing everything is the same as no range, and keeps future notes covered.
-        if (chosen > 0 && chosen < selectableTotal) {
-            for (String id : selected) {
-                if (joined.length() > 0) joined.append('\n');
-                joined.append(id);
-            }
-        }
-        String value = joined.toString();
+        String value = selection.storeValue();
         SharedPreferences.Editor edit = prefs.edit();
         if (value.isEmpty()) edit.remove(ConfigContract.KEY_SELECTION_PREFIX + app.pkg);
         else edit.putString(ConfigContract.KEY_SELECTION_PREFIX + app.pkg, value);
@@ -417,8 +367,7 @@ public final class PickerActivity extends Activity {
             check = row.findViewById(R.id.pickCheck);
             row.setOnClickListener(v -> {
                 if (item == null || !item.selectable()) return;
-                if (selected.contains(item.id)) selected.remove(item.id);
-                else selected.add(item.id);
+                selection.toggle(item);
                 adapter.notifyDataSetChanged();
                 renderCount();
             });
@@ -429,7 +378,7 @@ public final class PickerActivity extends Activity {
                     PickerIndex.Row current = item;
                     info.setClassName(CheckBox.class.getName());
                     info.setCheckable(true);
-                    info.setChecked(current != null && selected.contains(current.id));
+                    info.setChecked(current != null && selection.isSelected(current.id));
                     info.setEnabled(current != null && current.selectable());
                 }
             });
@@ -439,13 +388,14 @@ public final class PickerActivity extends Activity {
             item = value;
             title.setText(value.title);
             meta.setText(value.meta);
-            check.setChecked(value.selectable() && selected.contains(value.id));
+            boolean chosen = value.selectable() && selection.isSelected(value.id);
+            check.setChecked(chosen);
             check.setEnabled(value.selectable());
             title.setAlpha(value.selectable() ? 1f : 0.55f);
             meta.setAlpha(value.selectable() ? 1f : 0.55f);
             row.setEnabled(value.selectable());
             row.setClickable(value.selectable());
-            row.setActivated(value.selectable() && selected.contains(value.id));
+            row.setActivated(chosen);
         }
     }
 }

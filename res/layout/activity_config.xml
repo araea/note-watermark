@@ -41,31 +41,34 @@
 
             <!-- ============================================================= header -->
             <LinearLayout
+                android:id="@+id/headerRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
-                android:minHeight="52dp"
+                android:minHeight="62dp"
                 android:orientation="horizontal"
                 android:paddingLeft="@dimen/space_xs"
                 android:paddingRight="@dimen/space_xs">
 
                 <ImageView
                     android:id="@+id/brandMark"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
+                    android:layout_width="@dimen/brand_mark"
+                    android:layout_height="@dimen/brand_mark"
                     android:importantForAccessibility="no"
-                    android:padding="7dp"
-                    android:src="@drawable/ic_launcher_monochrome" />
+                    android:scaleType="fitXY"
+                    android:src="@drawable/ic_brand_mark" />
 
                 <LinearLayout
+                    android:id="@+id/headerText"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginLeft="@dimen/space_sm"
+                    android:layout_marginLeft="12dp"
                     android:layout_weight="1"
                     android:orientation="vertical">
 
                     <TextView
-                        style="@style/Text.Sujian.Brand"
+                        android:id="@+id/brandTitle"
+                        style="@style/Text.Sujian.Wordmark"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/app_name" />
@@ -83,10 +86,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginLeft="@dimen/space_sm"
-                    android:paddingLeft="@dimen/space_sm"
-                    android:paddingTop="5dp"
-                    android:paddingRight="@dimen/space_sm"
-                    android:paddingBottom="5dp" />
+                    android:paddingLeft="10dp"
+                    android:paddingTop="6dp"
+                    android:paddingRight="10dp"
+                    android:paddingBottom="6dp" />
             </LinearLayout>
 
             <!-- ============================================================ status -->
@@ -353,12 +356,43 @@
                         android:layout_height="wrap_content"
                         android:orientation="vertical">
 
-                        <TextView
-                            android:id="@+id/exportTitle"
-                            style="@style/Text.Sujian.Title"
+                        <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/export_title" />
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/exportTitle"
+                                style="@style/Text.Sujian.Title"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/export_title" />
+
+                            <LinearLayout
+                                android:id="@+id/exportPrivacyRow"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <ImageView
+                                    android:id="@+id/exportPrivacyIcon"
+                                    android:layout_width="@dimen/icon_inline"
+                                    android:layout_height="@dimen/icon_inline"
+                                    android:importantForAccessibility="no"
+                                    android:src="@drawable/ic_lock" />
+
+                                <TextView
+                                    android:id="@+id/exportPrivacy"
+                                    style="@style/Text.Sujian.Meta"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginLeft="@dimen/space_xs"
+                                    android:text="@string/export_privacy" />
+                            </LinearLayout>
+                        </LinearLayout>
 
                         <TextView
                             android:id="@+id/exportBody"
@@ -367,31 +401,6 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="@dimen/space_xxs"
                             android:text="@string/export_body" />
-
-                        <LinearLayout
-                            android:id="@+id/exportPrivacyRow"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/space_xs"
-                            android:baselineAligned="false"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <ImageView
-                                android:id="@+id/exportPrivacyIcon"
-                                android:layout_width="@dimen/icon_inline"
-                                android:layout_height="@dimen/icon_inline"
-                                android:importantForAccessibility="no"
-                                android:src="@drawable/ic_lock" />
-
-                            <TextView
-                                android:id="@+id/exportPrivacy"
-                                style="@style/Text.Sujian.Meta"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginLeft="@dimen/space_xs"
-                                android:text="@string/export_privacy" />
-                        </LinearLayout>
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -416,8 +425,9 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginLeft="@dimen/space_sm"
-                                android:text="@string/export_select_action"
-                                app:icon="@drawable/ic_select" />
+                                android:contentDescription="@string/export_range_pick"
+                                android:tooltipText="@string/export_range_pick"
+                                app:icon="@drawable/ic_tune" />
                         </LinearLayout>
 
                         <LinearLayout
@@ -443,8 +453,9 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginLeft="@dimen/space_sm"
-                                android:text="@string/export_select_action"
-                                app:icon="@drawable/ic_select" />
+                                android:contentDescription="@string/export_range_pick"
+                                android:tooltipText="@string/export_range_pick"
+                                app:icon="@drawable/ic_tune" />
                         </LinearLayout>
 
                         <View
@@ -466,18 +477,22 @@
                             android:minHeight="@dimen/touch_target"
                             android:orientation="horizontal"
                             android:paddingLeft="@dimen/space_sm"
-                            android:paddingRight="@dimen/space_sm">
+                            android:paddingTop="@dimen/space_xs"
+                            android:paddingRight="@dimen/space_sm"
+                            android:paddingBottom="@dimen/space_xs">
 
                             <ImageView
-                                android:layout_width="22dp"
-                                android:layout_height="22dp"
+                                android:id="@+id/backupIcon"
+                                android:layout_width="32dp"
+                                android:layout_height="32dp"
                                 android:importantForAccessibility="no"
+                                android:padding="7dp"
                                 android:src="@drawable/ic_backup" />
 
                             <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginLeft="@dimen/space_md"
+                                android:layout_marginLeft="10dp"
                                 android:layout_weight="1"
                                 android:orientation="vertical">
 
@@ -610,7 +625,7 @@
                         android:id="@+id/versionText"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginLeft="@dimen/space_sm"
+                        android:layout_marginLeft="10dp"
                         android:layout_weight="1"
                         android:duplicateParentState="true"
                         android:orientation="vertical">

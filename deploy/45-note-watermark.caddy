@@ -25,5 +25,10 @@ handle_path /note-watermark/* {
 		Cache-Control "no-cache"
 		Content-Type "application/json; charset=utf-8"
 	}
+	@icon path /icon.svg
+	header @icon {
+		Cache-Control "public, max-age=86400"
+		Content-Type "image/svg+xml; charset=utf-8"
+	}
 	file_server
 }

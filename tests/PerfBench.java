@@ -177,6 +177,114 @@ public final class PerfBench extends Instrumentation {
                     .append(" index build ms: ").append(buildNs / 1_000_000)
                     .append(" hits ").append(bigOldHits).append('/').append(bigNewHits).append('\n');
 
+            // Correctness: the indexed filter must return exactly the linear-scan rows.
+            java.lang.reflect.Field rowId = rowType.getDeclaredField("id");
+            rowId.setAccessible(true);
+            String[] verifyQueries = { "会", "会议", "会议记录 499", "会议记录 19999", "9999", "zzzz", "项目1", "499" };
+            boolean verified = true;
+            for (String q : verifyQueries) {
+                String lower = q.toLowerCase(java.util.Locale.ROOT);
+                java.util.List<String> expected = new ArrayList<>();
+                for (int i = 0; i < big.size(); i++) {
+                    if ((bigTitles[i] + "\n" + bigFolders[i]).toLowerCase(java.util.Locale.ROOT).contains(lower)) {
+                        expected.add((String) rowId.get(big.get(i)));
+                    }
+                }
+                java.util.List<?> found = (java.util.List<?>) filter.invoke(bigIndex, q);
+                if (found.size() != expected.size()) {
+                    out.append("filter mismatch for '").append(q).append("': expected ").append(expected.size())
+                            .append(" got ").append(found.size()).append('\n');
+                    verified = false;
+                    break;
+                }
+                for (int i = 0; i < expected.size(); i++) {
+                    if (!expected.get(i).equals(rowId.get(found.get(i)))) {
+                        out.append("filter row mismatch for '").append(q).append("' at ").append(i).append('\n');
+                        verified = false;
+                        break;
+                    }
+                }
+            }
+            out.append("filter correctness: ").append(verified ? "ok" : "FAILED").append('\n');
+
+            // UI card re-render cost: status tiles + export buttons (baseline: shape drawables rebuilt per call).
+            runOnMainSync(() -> {
+                try {
+                    java.lang.reflect.Method renderStatus = activity.getClass().getDeclaredMethod("renderStatus");
+                    renderStatus.setAccessible(true);
+                    java.lang.reflect.Method renderExport = activity.getClass().getDeclaredMethod("renderExport");
+                    renderExport.setAccessible(true);
+                    for (int i = 0; i < 100; i++) { renderStatus.invoke(activity); renderExport.invoke(activity); }
+                    long t = System.nanoTime();
+                    for (int i = 0; i < 1000; i++) renderStatus.invoke(activity);
+                    long statusNs = System.nanoTime() - t;
+                    t = System.nanoTime();
+                    for (int i = 0; i < 1000; i++) renderExport.invoke(activity);
+                    long exportNs = System.nanoTime() - t;
+                    out.append("renderStatus us/call: ").append(statusNs / 1000 / 1000)
+                            .append(" renderExport us/call: ").append(exportNs / 1000 / 1000).append('\n');
+                } catch (Throwable error) {
+                    out.append("render bench failed: ").append(error).append('\n');
+                }
+            });
+
+            // Selection summary after one row toggle over 20k rows: baseline scans every row twice.
+            {
+                java.util.Set<String> chosen = new java.util.HashSet<>();
+                for (int i = 0; i < 20000; i++) chosen.add("big" + i);
+                int oldChosen = 0;
+                long selOldStart = System.nanoTime();
+                for (int rep = 0; rep < 200; rep++) {
+                    String id = "big" + rep;
+                    if (chosen.contains(id)) chosen.remove(id); else chosen.add(id);
+                    int selectableTotal = 0, chosenCount = 0, visibleSelectable = 0;
+                    boolean allVisibleChosen = true;
+                    for (int i = 0; i < 20000; i++) {
+                        // simulate every row being selectable and visible
+                        selectableTotal++;
+                        if (chosen.contains("big" + i)) chosenCount++;
+                        visibleSelectable++;
+                        if (!chosen.contains("big" + i)) allVisibleChosen = false;
+                    }
+                    oldChosen = chosenCount;
+                    if (allVisibleChosen) oldChosen = selectableTotal;
+                }
+                long selOldNs = (System.nanoTime() - selOldStart) / 200;
+                out.append("selection summary 20k old us/tap: ").append(selOldNs / 1000);
+                try {
+                    Class<?> summaryType = Class.forName("com.jy.notewatermark.PickerSelection", true,
+                            getTargetContext().getClassLoader());
+                    java.lang.reflect.Constructor<?> ctor = summaryType.getDeclaredConstructor(List.class);
+                    ctor.setAccessible(true);
+                    Object summary = ctor.newInstance(big);
+                    java.lang.reflect.Method selectAll = summaryType.getDeclaredMethod("selectAll");
+                    selectAll.setAccessible(true);
+                    selectAll.invoke(summary);
+                    java.lang.reflect.Method show = summaryType.getDeclaredMethod("setShown", List.class);
+                    show.setAccessible(true);
+                    show.invoke(summary, big);
+                    java.lang.reflect.Method toggle = summaryType.getDeclaredMethod("toggle", rowType);
+                    toggle.setAccessible(true);
+                    java.lang.reflect.Method chosenOf = summaryType.getDeclaredMethod("chosen");
+                    chosenOf.setAccessible(true);
+                    for (int i = 0; i < 50; i++) toggle.invoke(summary, big.get(i));
+                    long start = System.nanoTime();
+                    int newChosen = 0;
+                    for (int rep = 0; rep < 200; rep++) {
+                        toggle.invoke(summary, big.get(100 + rep));
+                        newChosen = (Integer) chosenOf.invoke(summary);
+                    }
+                    long newNs = (System.nanoTime() - start) / 200;
+                    out.append(" new ns/tap: ").append(newNs)
+                            .append(" speedup: ").append(selOldNs / Math.max(1, newNs)).append('x')
+                            .append(" chosen ").append(oldChosen).append('/').append(newChosen).append('\n');
+                } catch (ClassNotFoundException absent) {
+                    out.append(" (PickerSelection not present yet)\n");
+                } catch (Throwable error) {
+                    out.append(" summary bench failed: ").append(error).append('\n');
+                }
+            }
+
             // SQLite: per-row bodies vs batched cursor over 1000 notes.
             File dbFile = new File(getTargetContext().getCacheDir(), "perf-bench.db");
             dbFile.delete();

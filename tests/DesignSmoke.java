@@ -103,6 +103,12 @@ public final class DesignSmoke extends Instrumentation {
                         "the preview is one summary node");
                 check(view("shareCard").getHeight() > 0 && view("shareCard").getHeight() < dp(320),
                         "the share card stays compact at normal text");
+                check(view("brandMark").getHeight() >= dp(52)
+                                && view("brandMark").getWidth() == view("brandMark").getHeight(),
+                        "the brand mark is a generous, square lockup anchor");
+                check(text("brandTitle").getText().toString().equals("素笺")
+                                && text("brandTitle").getTypeface() != null,
+                        "the wordmark uses the serif brand title");
                 for (View v : new View[] { button(MODE_HIDDEN), button(MODE_BLANK), button(MODE_CUSTOM),
                         exportButton(0), pickButton(0), view("versionCard"), view("autoCard"),
                         view("backupRow") })
@@ -193,10 +199,10 @@ public final class DesignSmoke extends Instrumentation {
                 invoke(activity, "renderSelection");
                 check(((TextView) exportButton(0)).getText().toString().equals("导出所选 2 条笔记"),
                         "a chosen range is named on the export button");
-                check(((TextView) pickButton(0)).getText().toString().equals("已选 2"),
-                        "and counted on the selection button");
+                check(((TextView) pickButton(0)).getText().toString().isEmpty(),
+                        "the range button stays icon-only beside the export action");
                 check(pickButton(0).getContentDescription().toString().contains("已选 2"),
-                        "the selection button explains its current range");
+                        "the range button explains its current range to a screen reader");
                 preferences.edit().remove("selection_com.oplus.aipaper").commit();
                 invoke(activity, "renderSelection");
                 check(((TextView) exportButton(0)).getText().toString().equals("导出全部笔记"),
@@ -324,6 +330,9 @@ public final class DesignSmoke extends Instrumentation {
                 check(((LinearLayout) field(activity, "modeGroup")).getOrientation() == LinearLayout.VERTICAL,
                         "large text on a narrow screen stacks the three choices");
                 check(button(MODE_BLANK).getHeight() >= dp(48), "stacked choice still has a 48dp target");
+                check(((LinearLayout) field(activity, "statusGroup")).getOrientation() == LinearLayout.VERTICAL,
+                        "large text gives each status tile the full width");
+                check(view("brandMark").getHeight() >= dp(60), "the brand mark grows with the large-text header");
             });
             pinUpdate(1, 2_000_000, "");
             onUi(() -> {
@@ -535,7 +544,7 @@ public final class DesignSmoke extends Instrumentation {
             }
             int densityScale = Math.round(activity.getResources().getDisplayMetrics().density);
             if (name.equals("light")) {
-                check(content.getHeight() / densityScale <= 950,
+                check(content.getHeight() / densityScale <= 860,
                         "the common page is compact (" + (content.getHeight() / densityScale) + "dp)");
             }
             View viewport = activity.getWindow().getDecorView();

@@ -55,7 +55,7 @@
     <string name="preview_sample_watermark_notes">ColorOS 便签</string>
     <string name="preview_note">以实际分享为准</string>
     <string name="apply_hint">改动即时保存，重新打开分享页后生效</string>
-    <string name="apply_hint_short">改动即时保存 · 重开分享页生效</string>
+    <string name="apply_hint_short">即时保存 · 重开分享页生效</string>
     <string name="saved_instant">即时保存</string>
     <string name="watermark_cleared">已清空水印文字</string>
     <string name="undo">撤销</string>
@@ -65,12 +65,13 @@
     <string name="export_save_caption">保存到「下载」</string>
     <string name="export_title">整理为 ZIP</string>
     <string name="export_body">按笔记库、分类保存，含文本、HTML 与附件</string>
-    <string name="export_privacy">加密内容自动跳过</string>
+    <string name="export_privacy">加密自动跳过</string>
     <string name="export_action_paper">导出全部笔记</string>
     <string name="export_action_notes">导出全部便签</string>
     <string name="export_selected_paper">导出所选 %1$d 条笔记</string>
     <string name="export_selected_notes">导出所选 %1$d 条便签</string>
     <string name="export_select_action">选择</string>
+    <string name="export_range_pick">选择导出范围</string>
     <string name="export_select_all">全部</string>
     <string name="export_select_count">已选 %1$d</string>
     <string name="export_select_cd_paper">选择要导出的笔记，当前%1$s</string>
@@ -154,7 +155,7 @@
     <string name="auto_on">打开时与每天一次；有新版本时通知你</string>
     <string name="auto_on_silent">打开时与每天一次；通知已关闭，只在这里提示</string>
     <string name="auto_off">已关闭，可点上一行手动检查</string>
-    <string name="update_source">国内镜像优先，失败回退 LSPosed；仅检查和下载更新时联网</string>
+    <string name="update_source">失败自动回退 LSPosed · 仅检查更新时联网</string>
     <string name="sheet_title">%1$s 更新内容</string>
     <string name="sheet_page">查看发布页</string>
     <string name="sheet_empty">这个版本没有写更新说明。</string>

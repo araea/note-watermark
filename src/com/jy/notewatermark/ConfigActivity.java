@@ -1,6 +1,9 @@
 package com.jy.notewatermark;
 
 import android.Manifest;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
+import android.view.animation.LinearInterpolator;
 import android.app.Activity;
 import android.app.NotificationManager;
 import android.content.Context;
@@ -8,6 +11,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.ShapeDrawable;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -44,10 +49,10 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.button.MaterialButtonToggleGroup;
-import com.google.android.material.color.DynamicColors;
 import com.google.android.material.loadingindicator.LoadingIndicator;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.google.android.material.shape.MaterialShapeDrawable;
 import com.google.android.material.shape.MaterialShapes;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.TextInputEditText;
@@ -109,14 +114,20 @@ public final class ConfigActivity extends Activity {
     private SharedPreferences prefs;
 
     private ScrollView scroll;
-    private LinearLayout content, statusGroup, shareCard, previewCard, previewFooter, inputItem, exportBlock, exportItem;
+    private LinearLayout content, headerRow, headerText, statusGroup, shareCard, previewCard, previewFooter, inputItem, exportBlock, exportItem;
     private LinearLayout updateGroup, autoText;
     private View updateItem, updateCard, versionCard, backupRow, previewDivider, exportProgressRow;
     private LinearLayout autoCard;
     private MaterialButtonToggleGroup modeGroup;
     private MaterialButton[] modeItems;
-    private ImageView brandMark, exportPrivacyIcon;
-    private TextView statusSummary, statusEmpty, previewLabel, previewNote, sampleTitle, sampleBody, previewWatermark,
+    private ImageView brandMark, exportPrivacyIcon, backupIcon;
+    private Drawable summaryGood, summaryAttention, summaryNone;
+    private Drawable exportFailure, updateFailure;
+    private Drawable badgeNew, badgeLatest, badgeStale;
+    private final int[] selectedCounts = new int[2];
+    private String appVersion = "";
+    private boolean headerStacked, statusStacked;
+    private TextView brandTitle, statusSummary, statusEmpty, previewLabel, previewNote, sampleTitle, sampleBody, previewWatermark,
             modeDetail, exportTitle, exportBody, exportPrivacy, exportStatus, updateTitle,
             updateDetail, updateMeta, updateStatus, versionTitle, versionDetail, autoTitle, autoDetail,
             updateSource;
@@ -138,6 +149,7 @@ public final class ConfigActivity extends Activity {
     private BottomSheetDialog sheet;
     /** The confirmation screen already started, so a repeated snapshot does not open it twice. */
     private Intent confirmShown;
+    private ObjectAnimator versionSpin;
     private final Updater.Listener updateListener = this::updated;
 
     private boolean resumed;
@@ -153,11 +165,11 @@ public final class ConfigActivity extends Activity {
     });
 
     @Override protected void onCreate(Bundle state) {
-        DynamicColors.applyToActivityIfAvailable(this);
         super.onCreate(state);
         ui = new MaterialStyle(this);
         ui.applyWindow();
         prefs = getSharedPreferences(ConfigContract.PREFS, 0);
+        appVersion = loadVersionName();
         updater = Updater.get(this);
         update = updater.state();
         Remote.listen(remoteListener);
@@ -232,6 +244,7 @@ public final class ConfigActivity extends Activity {
         updateAction.setOnClickListener(v -> act());
         updateNotes.setOnClickListener(v -> showNotes());
 
+        refreshSelectionCounts();
         render(false);
         renderExport();
         renderStatus();
@@ -268,6 +281,9 @@ public final class ConfigActivity extends Activity {
     private void bind() {
         scroll = findViewById(R.id.scroll);
         content = findViewById(R.id.content);
+        headerRow = findViewById(R.id.headerRow);
+        headerText = findViewById(R.id.headerText);
+        brandTitle = findViewById(R.id.brandTitle);
         statusGroup = findViewById(R.id.statusGroup);
         statusSummary = findViewById(R.id.statusSummary);
         statusEmpty = findViewById(R.id.statusEmpty);
@@ -305,6 +321,7 @@ public final class ConfigActivity extends Activity {
         exportProgress = findViewById(R.id.exportProgress);
         exportStatus = findViewById(R.id.exportStatus);
         backupRow = findViewById(R.id.backupRow);
+        backupIcon = findViewById(R.id.backupIcon);
         exportButtons = new MaterialButton[] {
             findViewById(R.id.exportPaper), findViewById(R.id.exportNotes),
         };
@@ -340,9 +357,9 @@ public final class ConfigActivity extends Activity {
 
     /** Everything a token cannot express in XML: tinted shapes, limits, accessibility roles. */
     private void paint() {
-        brandMark.setBackground(ui.shape(ui.primaryContainer, R.style.Shape_Sujian_Mark));
-        brandMark.setImageTintList(ColorStateList.valueOf(ui.primary));
-        brandMark.setClipToOutline(true);
+        // The brand mark is one self-clipped artwork; no runtime shape or shadow needed.
+        brandMark.setBackground(null);
+        brandMark.setClipToOutline(false);
         previewCard.setBackground(ui.shape(ui.paper, R.style.Shape_Sujian_Paper));
         previewDivider.setBackgroundColor(ui.outlineVariant);
         shareCard.setBackground(ui.ring(ui.card, R.style.Shape_Sujian_Card));
@@ -355,6 +372,26 @@ public final class ConfigActivity extends Activity {
         heading(findViewById(R.id.shareSection));
         heading(findViewById(R.id.exportSection));
         heading(findViewById(R.id.updateSection));
+
+        // Shapes that are swapped on state changes are built once, not on every render.
+        summaryGood = ui.shape(ui.primaryContainer, R.style.Shape_Sujian_Pill);
+        summaryAttention = ui.shape(ui.errorContainer, R.style.Shape_Sujian_Pill);
+        summaryNone = ui.shape(ui.errorContainer, R.style.Shape_Sujian_Pill);
+        exportFailure = ui.shape(ui.errorContainer, R.style.Shape_Sujian_Notice);
+        updateFailure = ui.shape(ui.errorContainer, R.style.Shape_Sujian_Notice);
+        badgeNew = ui.badge(MaterialShapes.SOFT_BURST, ui.primary);
+        badgeLatest = ui.badge(MaterialShapes.COOKIE_9, ui.primaryContainer);
+        badgeStale = ui.badge(MaterialShapes.COOKIE_9, ui.secondaryContainer);
+        statusEmpty.setBackground(ui.shape(ui.errorContainer, R.style.Shape_Sujian_Notice));
+        statusEmpty.setTextColor(ui.onErrorContainer);
+        statusEmpty.setPadding(ui.dimen(R.dimen.space_md), ui.dimen(R.dimen.space_md),
+                ui.dimen(R.dimen.space_md), ui.dimen(R.dimen.space_md));
+        backupIcon.setBackground(ui.shape(ui.primaryContainer, R.style.Shape_Sujian_Notice));
+        backupIcon.setClipToOutline(true);
+        backupIcon.setImageTintList(ColorStateList.valueOf(ui.onPrimaryContainer));
+        for (MaterialButton pick : pickButtons) {
+            pick.setIconTint(ColorStateList.valueOf(ui.onSecondaryContainer));
+        }
 
         // The update banner is not a list row: its own container and accent button carry it.
         updateCard.setBackground(ui.shape(ui.primaryContainer, R.style.Shape_Sujian_Card));
@@ -384,11 +421,13 @@ public final class ConfigActivity extends Activity {
         // The toggle buttons already report as radio buttons and mark their place; only the
         // large-text fallback and the two-line label need to be restored after the group's
         // own single-line setup.
+        ColorStateList checkTint = ColorStateList.valueOf(ui.onSurfaceInverse);
         for (int i = 0; i < modeItems.length; i++) {
             modeItems[i].setSingleLine(false);
             modeItems[i].setMaxLines(2);
             modeItems[i].setEllipsize(null);
             modeItems[i].setAllCaps(false);
+            modeItems[i].setIconTint(checkTint);
         }
 
         // The preview is one summary node; its sample text is not read out line by line.
@@ -435,8 +474,64 @@ public final class ConfigActivity extends Activity {
         }
     }
 
+    /** On narrow screens with large text the status pill moves under the wordmark. */
+    private void adaptHeaderLayout() {
+        float fontScale = getResources().getConfiguration().fontScale;
+        float widthDp = getResources().getDisplayMetrics().widthPixels
+                / getResources().getDisplayMetrics().density;
+        boolean compact = fontScale >= 1.5f && widthDp < 420f;
+        if (compact == headerStacked) return;
+        headerStacked = compact;
+        if (compact) {
+            headerRow.setGravity(android.view.Gravity.TOP);
+            LinearLayout.LayoutParams mark = (LinearLayout.LayoutParams) brandMark.getLayoutParams();
+            int size = Math.round(64 * getResources().getDisplayMetrics().density);
+            mark.width = size;
+            mark.height = size;
+            brandMark.setLayoutParams(mark);
+            headerRow.removeView(statusSummary);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.topMargin = ui.dimen(R.dimen.space_xs);
+            headerText.addView(statusSummary, params);
+        } else {
+            headerRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams mark = (LinearLayout.LayoutParams) brandMark.getLayoutParams();
+            int size = ui.dimen(R.dimen.brand_mark);
+            mark.width = size;
+            mark.height = size;
+            brandMark.setLayoutParams(mark);
+            headerText.removeView(statusSummary);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.leftMargin = ui.dimen(R.dimen.space_sm);
+            headerRow.addView(statusSummary, params);
+        }
+    }
+
+    /** Two tiles side by side cannot hold 2x text; stacking gives each app the full width. */
+    private void adaptStatusLayout() {
+        float fontScale = getResources().getConfiguration().fontScale;
+        float widthDp = getResources().getDisplayMetrics().widthPixels
+                / getResources().getDisplayMetrics().density;
+        boolean stacked = fontScale >= 1.5f && widthDp < 420f;
+        if (stacked == statusStacked) return;
+        statusStacked = stacked;
+        statusGroup.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        for (int i = 0; i < rows.length; i++) {
+            LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) rows[i].item.getLayoutParams();
+            params.width = stacked ? ViewGroup.LayoutParams.MATCH_PARENT : 0;
+            params.weight = stacked ? 0 : 1;
+            params.leftMargin = stacked || i == 0 ? 0 : ui.dimen(R.dimen.space_sm);
+            params.topMargin = stacked && i > 0 ? ui.dimen(R.dimen.space_sm) : 0;
+            rows[i].item.setLayoutParams(params);
+        }
+    }
+
     /** The manifest's last values, shown before the first paint so the layout never jumps. */
     private void manifestText() {
+        adaptHeaderLayout();
+        adaptStatusLayout();
         adaptToggleLayout();
     }
 
@@ -450,6 +545,11 @@ public final class ConfigActivity extends Activity {
     }
 
     private String versionName() {
+        if (!appVersion.isEmpty()) return appVersion;
+        return appVersion = loadVersionName();
+    }
+
+    private String loadVersionName() {
         try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
         catch (Exception ignored) { return ""; }
     }
@@ -507,35 +607,35 @@ public final class ConfigActivity extends Activity {
                 else attention++;
             }
             row.item.setVisibility(row.installed ? View.VISIBLE : View.GONE);
-            if (row.installed) row.render();
+            // Repainting an unchanged tile is pure waste: the hot path only touches what moved.
+            if (row.installed && row.renderedStatus != row.status) {
+                row.render();
+                row.renderedStatus = row.status;
+            }
         }
         statusGroup.setVisibility(any ? View.VISIBLE : View.GONE);
         statusEmpty.setVisibility(any ? View.GONE : View.VISIBLE);
         exportBlock.setVisibility(any ? View.VISIBLE : View.GONE);
         if (!any) {
-            statusEmpty.setBackground(ui.shape(ui.errorContainer, R.style.Shape_Sujian_Notice));
-            statusEmpty.setTextColor(ui.onErrorContainer);
-            statusEmpty.setPadding(ui.dimen(R.dimen.space_md), ui.dimen(R.dimen.space_md),
-                    ui.dimen(R.dimen.space_md), ui.dimen(R.dimen.space_md));
             statusEmpty.setText(R.string.status_missing);
             statusSummary.setText(R.string.status_summary_none);
-            styleSummary(ui.errorContainer, ui.onErrorContainer);
+            styleSummary(summaryNone, ui.onErrorContainer);
             return;
         }
         if (attention > 0) {
             statusSummary.setText(getString(R.string.status_summary_attention, attention, installed));
-            styleSummary(ui.errorContainer, ui.onErrorContainer);
+            styleSummary(summaryAttention, ui.onErrorContainer);
         } else if (checking && good == 0) {
             statusSummary.setText(R.string.status_summary_checking);
-            styleSummary(ui.primaryContainer, ui.onPrimaryContainer);
+            styleSummary(summaryGood, ui.onPrimaryContainer);
         } else {
             statusSummary.setText(getString(R.string.status_summary_good, good, installed));
-            styleSummary(ui.primaryContainer, ui.onPrimaryContainer);
+            styleSummary(summaryGood, ui.onPrimaryContainer);
         }
     }
 
-    private void styleSummary(int fill, int ink) {
-        statusSummary.setBackground(ui.shape(fill, R.style.Shape_Sujian_Pill));
+    private void styleSummary(Drawable background, int ink) {
+        if (statusSummary.getBackground() != background) statusSummary.setBackground(background);
         statusSummary.setTextColor(ink);
         statusSummary.setClipToOutline(true);
     }
@@ -546,7 +646,8 @@ public final class ConfigActivity extends Activity {
             MaterialButton button = exportButtons[i];
             boolean mine = exportJob.app == app;
             boolean failedHere = exportJob.failed && mine && !exportJob.running;
-            boolean selected = countSelected(app) > 0;
+            int chosen = selectedCounts[i];
+            boolean selected = chosen > 0;
             button.setVisibility(rows[i].installed ? View.VISIBLE : View.GONE);
             button.setEnabled(!exportJob.running);
             pickButtons[i].setVisibility(rows[i].installed ? View.VISIBLE : View.GONE);
@@ -562,20 +663,19 @@ public final class ConfigActivity extends Activity {
                 button.setText(app == NotesApp.PAPER ? R.string.export_retry_paper : R.string.export_retry_notes);
             } else if (selected) {
                 button.setText(getString(app == NotesApp.PAPER ? R.string.export_selected_paper
-                        : R.string.export_selected_notes, countSelected(app)));
+                        : R.string.export_selected_notes, chosen));
             } else {
                 button.setText(app == NotesApp.PAPER ? R.string.export_action_paper : R.string.export_action_notes);
             }
         }
         for (int i = 0; i < pickButtons.length; i++) {
             NotesApp app = NotesApp.ALL[i];
-            int count = countSelected(app);
+            int count = selectedCounts[i];
             String label = count > 0 ? getString(R.string.export_select_count, count)
-                    : getString(R.string.export_select_all);
-            pickButtons[i].setText(label);
+                    : getString(R.string.export_range_all);
             pickButtons[i].setContentDescription(getString(
                     app == NotesApp.PAPER ? R.string.export_select_cd_paper : R.string.export_select_cd_notes,
-                    count > 0 ? label : getString(R.string.export_range_all)));
+                    label));
         }
         boolean running = exportJob.running;
         exportProgressRow.setVisibility(running ? View.VISIBLE : View.GONE);
@@ -598,15 +698,23 @@ public final class ConfigActivity extends Activity {
             exportStatus.setText(exportJob.message);
         }
         exportStatus.setTextColor(exportJob.failed ? ui.onErrorContainer : ui.muted);
-        exportStatus.setBackground(exportJob.failed
-                ? ui.shape(ui.errorContainer, R.style.Shape_Sujian_Notice) : null);
+        Drawable notice = exportJob.failed ? exportFailure : null;
+        if (exportStatus.getBackground() != notice) exportStatus.setBackground(notice);
         int padding = exportJob.failed ? ui.dimen(R.dimen.space_md) : 0;
         exportStatus.setPadding(padding, padding, padding, padding);
     }
 
     private void renderSelection() {
         if (exportJob == null) return;
+        refreshSelectionCounts();
         renderExport();
+    }
+
+    /** Recounts a chosen range only when the picker comes back, never on every render. */
+    private void refreshSelectionCounts() {
+        for (int i = 0; i < selectedCounts.length; i++) {
+            selectedCounts[i] = countSelected(NotesApp.ALL[i]);
+        }
     }
 
     /** How many ids the picker chose for an app; 0 means every note. */
@@ -797,6 +905,7 @@ public final class ConfigActivity extends Activity {
         updater.unlisten(updateListener);
         if (sheet != null) sheet.dismiss();
         if (backupSheet != null) backupSheet.dismiss();
+        if (versionSpin != null) versionSpin.cancel();
         if (exportJob.activity.get() == this) exportJob.activity.clear();
         super.onDestroy();
     }
@@ -824,7 +933,10 @@ public final class ConfigActivity extends Activity {
         final ImageView icon, action;
         final TextView title, detail;
         final boolean installed;
+        final MaterialShapeDrawable ringOk, ringStale, ringError;
+        final ShapeDrawable badgeOk, badgeAlert;
         int status = STATUS_CHECKING;
+        int renderedStatus = -1;
         boolean checking;
 
         StatusRow(NotesApp app, View item) {
@@ -837,6 +949,11 @@ public final class ConfigActivity extends Activity {
             action = item.findViewById(R.id.statusAction);
             title = item.findViewById(R.id.statusTitle);
             detail = item.findViewById(R.id.statusDetail);
+            ringOk = ui.ring(ui.card, R.style.Shape_Sujian_Tile);
+            ringStale = ui.ring(ui.tertiaryContainer, R.style.Shape_Sujian_Tile);
+            ringError = ui.ring(ui.errorContainer, R.style.Shape_Sujian_Tile);
+            badgeOk = ui.badge(MaterialShapes.COOKIE_9, ui.primaryContainer);
+            badgeAlert = ui.badge(MaterialShapes.SUNNY, ui.tertiary);
             installed = NotesBridge.installed(ConfigActivity.this, app);
             if (!installed) {
                 status = STATUS_MISSING;
@@ -854,10 +971,10 @@ public final class ConfigActivity extends Activity {
             boolean checkingNow = status == STATUS_CHECKING;
             boolean good = status == STATUS_ACTIVE || status == STATUS_IDLE;
             boolean stale = status == STATUS_STALE || status == STATUS_SCOPE;
-            int surface = checkingNow || good ? ui.card : stale ? ui.tertiaryContainer : ui.errorContainer;
             int onSurface = checkingNow || good ? ui.ink : stale ? ui.onTertiaryContainer : ui.onErrorContainer;
             int onSurfaceVariant = checkingNow || good ? ui.muted : onSurface;
-            card.setBackground(ui.ring(surface, R.style.Shape_Sujian_Tile));
+            MaterialShapeDrawable ring = checkingNow || good ? ringOk : stale ? ringStale : ringError;
+            if (card.getBackground() != ring) card.setBackground(ring);
             card.setClipToOutline(true);
             title.setTextColor(onSurface);
             detail.setTextColor(onSurfaceVariant);
@@ -867,8 +984,9 @@ public final class ConfigActivity extends Activity {
             icon.setVisibility(checkingNow ? View.GONE : View.VISIBLE);
             action.setVisibility(checkingNow ? View.INVISIBLE : View.VISIBLE);
             if (!checkingNow) {
-                icon.setBackground(ui.badge(good ? MaterialShapes.COOKIE_9 : MaterialShapes.SUNNY,
-                        good ? ui.primaryContainer : stale ? ui.tertiary : ui.error));
+                ShapeDrawable badge = good ? badgeOk : badgeAlert;
+                badge.getPaint().setColor(good ? ui.primaryContainer : stale ? ui.tertiary : ui.error);
+                if (icon.getBackground() != badge) icon.setBackground(badge);
                 icon.setImageResource(good ? R.drawable.ic_status_active
                         : status == STATUS_STALE ? R.drawable.ic_refresh : R.drawable.ic_status_alert);
                 icon.setImageTintList(ColorStateList.valueOf(
@@ -1070,7 +1188,8 @@ public final class ConfigActivity extends Activity {
         updateStatus.setVisibility(status.isEmpty() ? View.GONE : View.VISIBLE);
         updateStatus.setText(status);
         updateStatus.setTextColor(failed ? ui.onErrorContainer : ui.onPrimaryContainer);
-        updateStatus.setBackground(failed ? ui.shape(ui.errorContainer, R.style.Shape_Sujian_Notice) : null);
+        Drawable notice = failed ? updateFailure : null;
+        if (updateStatus.getBackground() != notice) updateStatus.setBackground(notice);
         int padding = failed ? ui.dimen(R.dimen.space_md) : 0;
         updateStatus.setPadding(padding, padding, padding, padding);
         // Read out when the situation changes, not on every tick of the download.
@@ -1085,18 +1204,36 @@ public final class ConfigActivity extends Activity {
         updateNotes.setVisibility(release.notes.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
+    /** A quiet continuous turn on the refresh glyph says the check is still working. */
+    private void spinVersion(boolean spin) {
+        if (spin) {
+            if (versionSpin == null) {
+                if (!ValueAnimator.areAnimatorsEnabled()) return;
+                versionSpin = ObjectAnimator.ofFloat(versionAction, View.ROTATION, 0f, 360f)
+                        .setDuration(900);
+                versionSpin.setRepeatCount(ValueAnimator.INFINITE);
+                versionSpin.setInterpolator(new LinearInterpolator());
+            }
+            if (!versionSpin.isStarted()) versionSpin.start();
+        } else if (versionSpin != null && versionSpin.isStarted()) {
+            versionSpin.cancel();
+            versionAction.setRotation(0f);
+        }
+    }
+
     private void renderVersion(Updater.State state) {
         versionTitle.setText(getString(R.string.version_title, versionName()));
         versionLoading.setVisibility(state.checking ? View.VISIBLE : View.GONE);
         versionIcon.setVisibility(state.checking ? View.INVISIBLE : View.VISIBLE);
         boolean latest = !state.newer && state.checkError.isEmpty() && state.checkedAt > 0;
+        if (state.checking) spinVersion(true); else spinVersion(false);
         if (state.newer) {
-            versionIcon.setBackground(ui.badge(MaterialShapes.SOFT_BURST, ui.primary));
+            if (versionIcon.getBackground() != badgeNew) versionIcon.setBackground(badgeNew);
             versionIcon.setImageResource(R.drawable.ic_download);
             versionIcon.setImageTintList(ColorStateList.valueOf(ui.onPrimary));
         } else {
-            versionIcon.setBackground(ui.badge(MaterialShapes.COOKIE_9,
-                    latest ? ui.primaryContainer : ui.secondaryContainer));
+            Drawable badge = latest ? badgeLatest : badgeStale;
+            if (versionIcon.getBackground() != badge) versionIcon.setBackground(badge);
             versionIcon.setImageResource(latest ? R.drawable.ic_status_active : R.drawable.ic_refresh);
             versionIcon.setImageTintList(ColorStateList.valueOf(
                     latest ? ui.onPrimaryContainer : ui.onSecondaryContainer));

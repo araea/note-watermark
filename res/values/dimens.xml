@@ -12,10 +12,11 @@
     <dimen name="content_max_width">680dp</dimen>
     <dimen name="page_gutter">12dp</dimen>
     <dimen name="card_padding">10dp</dimen>
-    <dimen name="section_top">12dp</dimen>
+    <dimen name="section_top">10dp</dimen>
 
     <!-- Sizes -->
     <dimen name="touch_target">48dp</dimen>
+    <dimen name="brand_mark">54dp</dimen>
     <dimen name="list_leading">32dp</dimen>
     <dimen name="list_leading_glyph">18dp</dimen>
     <dimen name="loading_indicator">24dp</dimen>

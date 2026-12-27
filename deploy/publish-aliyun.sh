@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Publish a released, verified APK + latest.json + landing page to the domestic
-# Aliyun mirror (ssh bot). GitHub release must already exist with the same APK digest.
+# Publish a released, verified APK + latest.json + landing page + brand icon to the
+# domestic Aliyun mirror (ssh bot). GitHub release must already exist with the same APK digest.
 #
 #   sh deploy/publish-aliyun.sh [apk] [--skip-github-check]
 set -euo pipefail
@@ -123,37 +123,54 @@ kb = size / 1024.0
 human = f'{kb/1024:.2f} MB' if kb >= 1024 else f'{kb:.0f} KB'
 date = published[:10]
 body = md_to_html(md)
+pathlib.Path(stage, 'icon.svg').write_text(
+    pathlib.Path('artwork/icon.svg').read_text(encoding='utf-8'), encoding='utf-8')
 page_html = f'''<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F3EADB" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16120B" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="素笺 {esc(version)} · 国内下载">
+<meta property="og:description" content="ColorOS 便签与笔记的去水印、自定义水印与导出。">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <title>素笺 {esc(version)} · 国内下载</title>
 <style>
-:root{{--bg:#F5EDDF;--card:#FFF9F1;--paper:#EEE5D7;--ink:#201B13;--muted:#4E4639;--primary:#775A0B;--on:#fff;--pc:#FFE1A0;--opc:#261900;--line:#D1C5B4}}
-@media (prefers-color-scheme:dark){{:root{{--bg:#231F17;--card:#3E382F;--paper:#2E2921;--ink:#EAE1D4;--muted:#D1C5B4;--primary:#E9C16C;--on:#402D00;--pc:#5B4300;--opc:#FFE1A0;--line:#4E4639}}}}
-*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Noto Sans SC",sans-serif}}
-main{{max-width:720px;margin:0 auto;padding:28px 16px 40px}}
-header{{display:flex;align-items:center;gap:12px;margin-bottom:18px}}
-.mark{{width:44px;height:44px;border-radius:14px;background:var(--pc);color:var(--primary);display:grid;place-items:center;font-weight:800;font-size:18px}}
-h1{{font-size:26px;line-height:1.15;margin:0;letter-spacing:-.02em}}header p{{margin:2px 0 0;color:var(--muted);font-size:13px}}
-.card{{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:20px;margin-top:14px}}
-.hero{{background:var(--pc);color:var(--opc);border:0}}
-.hero h2{{font-size:20px;margin:0 0 4px}}.hero p{{margin:0;opacity:.85;font-size:13px}}
-.btn{{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;margin-top:16px;border-radius:999px;background:var(--primary);color:var(--on);text-decoration:none;font-weight:700}}
-.meta{{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:12px;color:var(--muted);font-size:12px}}
-.sha{{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--paper);color:var(--muted);font:11px/1.5 ui-monospace,monospace;word-break:break-all}}
-.notes h2{{font-size:19px;margin:0 0 6px}}.notes h3{{font-size:15px;margin:18px 0 6px;color:var(--primary)}}.notes h4{{font-size:14px;margin:14px 0 4px}}
-.notes p,.notes ul{{margin:8px 0;color:var(--muted)}}.notes li{{margin:4px 0}}
+:root{{--bg:#F3EADB;--card:#FFFBF4;--paper:#EFE4D1;--ink:#211B12;--muted:#5A5041;--line:#D9CDBB;--primary:#74570A;--on:#FFFFFF;--pc:#FFE4A8;--opc:#2A1C00;--hero-well:#FFF3D2;--hero-muted:#5A4510;--jade:#3E6B53;--jade-soft:#C5ECD0}}
+@media (prefers-color-scheme:dark){{:root{{--bg:#16120B;--card:#30291F;--paper:#241F17;--ink:#F0E6D7;--muted:#CCC0AD;--line:#4F4639;--primary:#EBC46F;--on:#3F2C00;--pc:#5B4300;--opc:#FFE1A0;--hero-well:#4A3600;--hero-muted:#E3C98A;--jade:#AAD0B3;--jade-soft:#2A4E38}}}}
+*{{box-sizing:border-box}}html{{-webkit-text-size-adjust:100%}}body{{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 system-ui,-apple-system,"Noto Sans SC","PingFang SC",sans-serif}}
+main{{max-width:680px;margin:0 auto;padding:24px 16px 40px}}
+header{{display:flex;align-items:center;gap:14px;margin:0 4px 18px}}
+.logo{{width:60px;height:60px;border-radius:17px;flex:none;display:block;box-shadow:0 2px 6px rgba(80,55,10,.18)}}
+h1{{font:900 30px/1.1 "Noto Serif CJK SC","Noto Serif SC","Songti SC",serif;margin:0;letter-spacing:.03em}}
+header p{{margin:4px 0 0;color:var(--muted);font-size:13px}}
+.card{{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:18px;margin-top:14px}}
+.hero{{background:var(--pc);color:var(--opc);border:0;padding:20px}}
+.hero-top{{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:4px}}
+.hero h2{{font-size:21px;line-height:1.25;margin:0}}
+.tag{{font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--hero-well);color:var(--hero-muted);white-space:nowrap}}
+.hero>p{{margin:0;color:var(--hero-muted);font-size:13px}}
+.btn{{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;margin-top:16px;border-radius:999px;background:var(--primary);color:var(--on);text-decoration:none;font-weight:700;font-size:15px}}
+.btn:hover{{filter:brightness(1.06)}}.btn:active{{transform:translateY(1px)}}
+.meta{{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:12px;color:var(--hero-muted);font-size:12px}}
+.sha{{margin-top:10px;padding:9px 12px;border-radius:12px;background:var(--hero-well);color:var(--hero-muted);font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all}}
+.notes h2{{font-size:18px;margin:0 0 6px}}
+.notes h3{{font-size:14px;margin:18px 0 6px;color:var(--primary)}}
+.notes h4{{font-size:13px;margin:14px 0 4px}}
+.notes p,.notes ul{{margin:8px 0;color:var(--muted);font-size:14px}}.notes li{{margin:4px 0}}
 .notes code{{background:var(--paper);padding:1px 5px;border-radius:5px;font-size:12px}}
-.links{{display:flex;flex-wrap:wrap;gap:10px 18px;margin-top:18px;font-size:13px}}.links a{{color:var(--primary)}}
+.links{{display:flex;flex-wrap:wrap;gap:8px 10px;margin-top:16px;font-size:13px}}
+.links a{{color:var(--primary);text-decoration:none;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card)}}
+.links a:hover{{border-color:var(--primary)}}
 footer{{margin-top:22px;color:var(--muted);font-size:12px;text-align:center}}
+@media (prefers-reduced-motion:reduce){{*{{transition:none!important}}}}
 </style>
 </head>
 <body><main>
-<header><div class="mark">笺</div><div><h1>素笺</h1><p>ColorOS 便签与笔记 · 去水印、自定义水印与导出</p></div></header>
-<section class="card hero"><h2>素笺 {esc(version)}</h2><p>国内直连下载 · 已签名 · 与 GitHub 发布逐字节一致</p>
+<header><img class="logo" src="icon.svg" width="60" height="60" alt="素笺"><div><h1>素笺</h1><p>ColorOS 便签与笔记 · 去水印、自定义水印与导出</p></div></header>
+<section class="card hero"><div class="hero-top"><h2>素笺 {esc(version)}</h2><span class="tag">国内镜像</span></div><p>国内直连下载 · 已签名 · 与 GitHub 发布逐字节一致</p>
 <a class="btn" href="{esc(asset)}">下载 NoteWatermark {esc(version)}</a>
 <div class="meta"><span>{human}</span><span>{esc(date)} 发布</span><span>版本号 {code}</span></div>
 <div class="sha">SHA-256 · {esc(sha)}</div></section>
@@ -211,6 +228,7 @@ cat >\"\$tmp\"
 chmod 644 \"\$tmp\"
 mv \"\$tmp\" \"\$f\"" <"$2"
 }
+put_remote icon.svg "$STAGE/icon.svg"
 put_remote index.html "$STAGE/index.html"
 
 # 3. Manifest last: lock + monotonic versionCode, so readers never see a partial APK.
@@ -228,6 +246,7 @@ mv \"\$tmp\" latest.json" <"$STAGE/latest.json"
 # 4. HTTPS read-back: bytes and cache headers.
 curl -fsS --retry 2 --max-time 30 "$BASE/latest.json" | cmp - "$STAGE/latest.json"
 curl -fsS --retry 2 --max-time 30 "$BASE/" | cmp - "$STAGE/index.html"
+curl -fsS --retry 2 --max-time 30 "$BASE/icon.svg" | cmp - "$STAGE/icon.svg"
 curl -fsS --retry 2 --max-time 90 "$BASE/$ASSET" | cmp - "$APK"
 apk_headers=$(curl -fsSI --max-time 30 "$BASE/$ASSET" | tr -d '\r')
 echo "$apk_headers" | grep -qi '^cache-control: public, max-age=31536000, immutable'

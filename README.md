@@ -15,7 +15,7 @@ ColorOS 便签与笔记模块：去水印、自定义水印与导出。
 
 ## 设计
 
-单屏纸页仪表盘，基于 Material 3 Expressive，细节见[设计系统](docs/DESIGN.md)与[性能实测](docs/performance.md)。
+素笺 7.0 以「金笺落款」为徽记——暖金底、墨书「笺」字、落款横与青玉印，和宋体字标、暖纸色仪表盘一起构成完整的纸墨识别；不跟随壁纸动态取色，浅色与深色保持同一套品牌令牌。单屏纸页仪表盘基于 Material 3 Expressive，细节见[设计系统](docs/DESIGN.md)与[性能实测](docs/performance.md)。
 
 ## 限制 / 风险
 

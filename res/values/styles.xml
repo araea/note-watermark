@@ -45,7 +45,7 @@
     <style name="Shape.Sujian.Tile" parent="ShapeAppearance.M3.Sys.Shape.Corner.Large" />
     <style name="Shape.Sujian.Paper" parent="ShapeAppearance.M3.Sys.Shape.Corner.Large" />
     <style name="Shape.Sujian.Notice" parent="ShapeAppearance.M3.Sys.Shape.Corner.Medium" />
-    <style name="Shape.Sujian.Mark" parent="ShapeAppearance.M3.Sys.Shape.Corner.Medium" />
+    <style name="Shape.Sujian.Mark" parent="ShapeAppearance.M3.Sys.Shape.Corner.Large" />
     <style name="Shape.Sujian.Pill" parent="ShapeAppearance.M3.Sys.Shape.Corner.Full" />
 
     <!-- Typography: M3E type roles, nothing in between. -->
@@ -54,6 +54,14 @@
     </style>
     <style name="Text.Sujian.Brand">
         <item name="android:textAppearance">?attr/textAppearanceTitleLargeEmphasized</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
+    </style>
+    <!-- The serif wordmark carries the paper-and-ink character the launcher mark establishes. -->
+    <style name="Text.Sujian.Wordmark">
+        <item name="android:fontFamily">serif</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">27sp</item>
+        <item name="android:letterSpacing">0.03</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
     </style>
     <!-- Section headers in the Android settings idiom: small, emphasised, primary. -->
@@ -134,18 +142,19 @@
         <item name="android:singleLine">false</item>
         <item name="android:maxLines">2</item>
     </style>
+    <!-- The range picker is the quiet half of a split button: same 48dp target, icon only. -->
     <style name="Widget.Sujian.Select" parent="Widget.Material3Expressive.Button.TonalButton">
         <item name="materialSizeOverlay">@style/SizeOverlay.Material3Expressive.Button.Small</item>
         <item name="android:minHeight">@dimen/touch_target</item>
-        <item name="android:minWidth">64dp</item>
+        <item name="android:minWidth">@dimen/touch_target</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
-        <item name="android:paddingLeft">@dimen/space_sm</item>
-        <item name="android:paddingRight">@dimen/space_sm</item>
-        <item name="android:singleLine">false</item>
-        <item name="android:maxLines">2</item>
-        <item name="iconPadding">@dimen/space_xs</item>
-        <item name="iconSize">18dp</item>
+        <item name="android:paddingLeft">0dp</item>
+        <item name="android:paddingRight">0dp</item>
+        <item name="android:gravity">center</item>
+        <item name="iconPadding">0dp</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconSize">22dp</item>
     </style>
 
     <!-- M3E connected toggle group: checked item fills with inverse surface and rounds off. -->
@@ -163,6 +172,10 @@
         <item name="android:maxLines">2</item>
         <item name="android:gravity">center</item>
         <item name="android:letterSpacing">0</item>
+        <!-- A reserved leading check keeps labels centred and marks the chosen option without a jump. -->
+        <item name="iconSize">16dp</item>
+        <item name="iconPadding">4dp</item>
+        <item name="iconGravity">textStart</item>
     </style>
 
     <!-- Rounded outlined input card. -->
@@ -171,6 +184,7 @@
         <item name="boxCornerRadiusTopEnd">16dp</item>
         <item name="boxCornerRadiusBottomStart">16dp</item>
         <item name="boxCornerRadiusBottomEnd">16dp</item>
+        <item name="boxBackgroundColor">?attr/colorSurfaceContainerLow</item>
         <item name="boxStrokeColor">?attr/colorOutline</item>
         <item name="hintTextColor">?attr/colorPrimary</item>
     </style>
