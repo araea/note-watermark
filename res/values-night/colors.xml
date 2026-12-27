@@ -21,6 +21,8 @@
     <color name="surface_container">#231F17</color>
     <color name="surface_container_high">#2E2921</color>
     <color name="surface_container_highest">#39342B</color>
+    <color name="surface_inverse">#EAE1D4</color>
+    <color name="on_surface_inverse">#352F27</color>
     <color name="outline">#998F80</color>
     <color name="outline_variant">#4E4639</color>
     <color name="error">#FFB4AB</color>

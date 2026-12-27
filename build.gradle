@@ -7,8 +7,8 @@ android {
         applicationId 'com.jy.notewatermark'
         minSdk 26
         targetSdk 34
-        versionCode 22
-        versionName '5.0.0'
+        versionCode 23
+        versionName '6.0.0'
     }
     sourceSets {
         main {
@@ -18,7 +18,13 @@ android {
             resources.srcDirs = ['resources']
         }
     }
-    buildTypes { release { minifyEnabled false } }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
     // The hook reports BuildConfig.VERSION_NAME so the UI can spot a stale injected copy.
     buildFeatures { buildConfig true }
     // lintVital pulls a large toolchain that cannot be resolved on this network.

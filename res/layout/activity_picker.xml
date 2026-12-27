@@ -4,6 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?attr/colorSurfaceContainer"
+    android:fitsSystemWindows="true"
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
@@ -11,23 +12,21 @@
         style="@style/Widget.Material3Expressive.Toolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        app:navigationIcon="@drawable/ic_arrow_back"
-        app:title="@string/pick_title_paper" />
+        app:navigationIcon="@drawable/ic_arrow_back" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingLeft="@dimen/space_lg"
-        android:paddingRight="@dimen/space_lg"
-        android:paddingTop="@dimen/space_sm">
+        android:paddingLeft="@dimen/page_gutter"
+        android:paddingTop="@dimen/space_xs"
+        android:paddingRight="@dimen/page_gutter">
 
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/pickSearchLayout"
-            style="@style/Widget.Material3.TextInputLayout.OutlinedBox.Dense"
+            style="@style/Widget.Sujian.Input"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="@string/pick_search_folder"
             app:endIconMode="clear_text"
             app:startIconDrawable="@drawable/ic_search">
 
@@ -35,6 +34,7 @@
                 android:id="@+id/pickSearch"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:hint="@string/pick_search_folder"
                 android:imeOptions="actionSearch"
                 android:inputType="text"
                 android:maxLines="1"
@@ -49,14 +49,14 @@
 
             <TextView
                 android:id="@+id/pickCount"
-                style="@style/Text.Sujian.Body"
+                style="@style/Text.Sujian.Caption"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/pickToggle"
-                style="@style/Widget.Sujian.Update.Text"
+                style="@style/Widget.Sujian.Button.Text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/pick_all" />
@@ -72,10 +72,12 @@
             android:id="@+id/pickList"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:layout_marginLeft="@dimen/space_xs"
+            android:layout_marginRight="@dimen/space_xs"
             android:clipToPadding="false"
             android:divider="@null"
             android:dividerHeight="0dp"
-            android:paddingBottom="@dimen/space_md"
+            android:paddingBottom="@dimen/space_sm"
             android:scrollbars="none" />
 
         <LinearLayout
@@ -110,7 +112,7 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/pickRetry"
-                    style="@style/Widget.Sujian.Update.Text"
+                    style="@style/Widget.Sujian.Button.Text"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/pick_retry"
@@ -118,7 +120,7 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/pickOpen"
-                    style="@style/Widget.Sujian.Update"
+                    style="@style/Widget.Sujian.Button.Tonal"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginLeft="@dimen/space_sm"
@@ -127,26 +129,31 @@
         </LinearLayout>
     </FrameLayout>
 
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/hairline"
+        android:background="?attr/colorOutlineVariant" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="end|center_vertical"
         android:orientation="horizontal"
         android:paddingLeft="@dimen/space_lg"
-        android:paddingRight="@dimen/space_lg"
         android:paddingTop="@dimen/space_sm"
+        android:paddingRight="@dimen/space_lg"
         android:paddingBottom="@dimen/space_sm">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/pickCancel"
-            style="@style/Widget.Sujian.Update.Text"
+            style="@style/Widget.Sujian.Button.Text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/pick_cancel" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/pickDone"
-            style="@style/Widget.Sujian.Update"
+            style="@style/Widget.Sujian.Button"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginLeft="@dimen/space_sm"

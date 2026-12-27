@@ -1,0 +1,247 @@
+package com.jy.notewatermark.test;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Intent;
+import android.database.sqlite.SQLiteDatabase;
+import android.os.Bundle;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/** Measurement harness: UI cost, status resolution, search and export primitives. */
+public final class PerfBench extends Instrumentation {
+    private Activity activity;
+    private final StringBuilder out = new StringBuilder();
+
+    @Override public void onCreate(Bundle arguments) { super.onCreate(arguments); start(); }
+
+    @Override public void onStart() {
+        Bundle result = new Bundle();
+        try {
+            launch();
+            int layoutId = getTargetContext().getResources().getIdentifier("activity_config", "layout", "com.jy.notewatermark");
+            final int[] inflateNs = new int[30];
+            runOnMainSync(() -> {
+                for (int i = 0; i < inflateNs.length; i++) {
+                    long t = System.nanoTime();
+                    View v = LayoutInflater.from(activity).inflate(layoutId, null, false);
+                    inflateNs[i] = (int) (System.nanoTime() - t);
+                }
+            });
+            Arrays.sort(inflateNs);
+            out.append("inflate median us: ").append(inflateNs[inflateNs.length / 2] / 1000).append('\n');
+            out.append("inflate p90 us: ").append(inflateNs[(int) (inflateNs.length * 0.9)] / 1000).append('\n');
+
+            final int[] counts = new int[2];
+            final float density = activity.getResources().getDisplayMetrics().density;
+            runOnMainSync(() -> {
+                View root = activity.getWindow().getDecorView();
+                count(root, counts);
+                View content = activity.findViewById(getTargetContext().getResources().getIdentifier("content", "id", "com.jy.notewatermark"));
+                if (content != null) {
+                    out.append("content height dp: ").append(Math.round(content.getHeight() / density)).append('\n');
+                    out.append("content height incl padding dp: ").append(Math.round((content.getHeight() + content.getPaddingTop() + content.getPaddingBottom()) / density)).append('\n');
+                }
+                out.append("window dp: ").append(Math.round(root.getWidth() / density)).append('x')
+                        .append(Math.round(root.getHeight() / density)).append('\n');
+                View scroll = activity.findViewById(getTargetContext().getResources().getIdentifier("scroll", "id", "com.jy.notewatermark"));
+                out.append("fits screen: ").append(content.getHeight() <= scroll.getHeight()).append('\n');
+            });
+            out.append("views: ").append(counts[0]).append('\n');
+            out.append("textviews: ").append(counts[1]).append('\n');
+
+            // status resolution
+            Class<?> bridge = Class.forName("com.jy.notewatermark.NotesBridge", true, getTargetContext().getClassLoader());
+            Class<?> apps = Class.forName("com.jy.notewatermark.NotesApp", true, getTargetContext().getClassLoader());
+            java.lang.reflect.Field allField = apps.getDeclaredField("ALL");
+            allField.setAccessible(true);
+            Object[] all = (Object[]) allField.get(null);
+            java.lang.reflect.Field pkgField = apps.getDeclaredField("pkg");
+            pkgField.setAccessible(true);
+            for (Object app : all) {
+                java.lang.reflect.Method resolve = bridge.getDeclaredMethod("resolve", android.content.Context.class, apps);
+                resolve.setAccessible(true);
+                String pkg = (String) pkgField.get(app);
+                long[] ns = new long[21];
+                int r = -1;
+                for (int i = 0; i < ns.length; i++) {
+                    long t = System.nanoTime();
+                    r = (Integer) resolve.invoke(null, getTargetContext(), app);
+                    ns[i] = System.nanoTime() - t;
+                }
+                Arrays.sort(ns);
+                out.append("resolve ").append(pkg).append(" median us: ").append(ns[ns.length / 2] / 1000)
+                        .append(" status ").append(r).append('\n');
+            }
+
+            // Search index: 5000 rows, prefix-extension typing sequence.
+            Class<?> rowType = Class.forName("com.jy.notewatermark.PickerIndex$Row", true, getTargetContext().getClassLoader());
+            java.lang.reflect.Constructor<?> rowMake = rowType.getDeclaredConstructor(String.class, String.class, String.class, String.class, long.class, boolean.class, boolean.class);
+            rowMake.setAccessible(true);
+            List<Object> rows = new ArrayList<>();
+            for (int i = 0; i < 5000; i++) {
+                rows.add(rowMake.newInstance("id" + i, "会议记录 " + i + " 今天的灵感与计划", "工作/项目" + (i % 17), "", 0L, false, false));
+            }
+            Class<?> indexType = Class.forName("com.jy.notewatermark.PickerIndex", true, getTargetContext().getClassLoader());
+            java.lang.reflect.Constructor<?> indexMake = indexType.getDeclaredConstructor(List.class);
+            indexMake.setAccessible(true);
+            java.lang.reflect.Method filter = indexType.getDeclaredMethod("filter", String.class);
+            filter.setAccessible(true);
+            Object index = indexMake.newInstance(rows);
+            String[] keys = { "会", "会议", "会议记", "会议记录", "会议记录 499" };
+
+            int hits = 0;
+            String[] oldTitles = new String[5000];
+            String[] oldFolders = new String[5000];
+            for (int i = 0; i < 5000; i++) {
+                oldTitles[i] = "会议记录 " + i + " 今天的灵感与计划";
+                oldFolders[i] = "工作/项目" + (i % 17);
+            }
+            long t0 = System.nanoTime();
+            for (int rep = 0; rep < 20; rep++) {
+                for (String q : keys) {
+                    String lower = q.toLowerCase(java.util.Locale.ROOT);
+                    hits = 0;
+                    for (int i = 0; i < 5000; i++) {
+                        if (oldTitles[i].toLowerCase(java.util.Locale.ROOT).contains(lower)
+                                || oldFolders[i].toLowerCase(java.util.Locale.ROOT).contains(lower)) hits++;
+                    }
+                }
+            }
+            long oldNs = (System.nanoTime() - t0) / 20;
+
+            t0 = System.nanoTime();
+            for (int rep = 0; rep < 20; rep++) {
+                Object fresh = indexMake.newInstance(rows);
+                for (String q : keys) {
+                    List<?> foundRows = (List<?>) filter.invoke(fresh, q);
+                    hits = foundRows.size();
+                }
+            }
+            long newBuildNs = (System.nanoTime() - t0) / 20;
+            t0 = System.nanoTime();
+            int singleHits = 0;
+            for (int rep = 0; rep < 50; rep++) {
+                Object fresh = indexMake.newInstance(rows);
+                filter.invoke(fresh, "不存在");
+                long one = System.nanoTime();
+                singleHits = ((List<?>) filter.invoke(fresh, "会议记录 499")).size();
+                if (rep == 0) out.append("filter 5k single cold query us: ").append((System.nanoTime() - one) / 1000).append('\n');
+            }
+            out.append("filter 5k old keystroke seq us: ").append(oldNs / 1000)
+                    .append(" indexed (build included) us: ").append(newBuildNs / 1000)
+                    .append(" hits ").append(hits).append('/').append(singleHits).append('\n');
+
+            // Large-library search: 20k rows, one fresh indexed query vs the old scan.
+            List<Object> big = new ArrayList<>();
+            String[] bigTitles = new String[20000];
+            String[] bigFolders = new String[20000];
+            for (int i = 0; i < 20000; i++) {
+                bigTitles[i] = "会议记录 " + i + " 今天的灵感与计划";
+                bigFolders[i] = "工作/项目" + (i % 17);
+                big.add(rowMake.newInstance("big" + i, bigTitles[i], bigFolders[i], "", 0L, false, false));
+            }
+            String bigQuery = "会议记录 19999";
+            long bigOldStart = System.nanoTime();
+            int bigOldHits = 0;
+            for (int rep = 0; rep < 10; rep++) {
+                String lower = bigQuery.toLowerCase(java.util.Locale.ROOT);
+                bigOldHits = 0;
+                for (int i = 0; i < big.size(); i++) {
+                    if (bigTitles[i].toLowerCase(java.util.Locale.ROOT).contains(lower)
+                            || bigFolders[i].toLowerCase(java.util.Locale.ROOT).contains(lower)) bigOldHits++;
+                }
+            }
+            long bigOldNs = (System.nanoTime() - bigOldStart) / 10;
+            Object bigIndex = indexMake.newInstance(big);
+            long buildStart = System.nanoTime();
+            filter.invoke(bigIndex, "zzzzzz"); // forces the lazy bigram index build
+            long buildNs = System.nanoTime() - buildStart;
+            long queryStart = System.nanoTime();
+            int bigNewHits = 0;
+            for (int rep = 0; rep < 100; rep++) {
+                String q = "会议记录 " + (19999 - (rep & 1));
+                List<?> found = (List<?>) filter.invoke(bigIndex, q);
+                bigNewHits = found.size();
+            }
+            long bigNewNs = (System.nanoTime() - queryStart) / 100;
+            out.append("search 20k old us/query: ").append(bigOldNs / 1000)
+                    .append(" indexed us/query: ").append(bigNewNs / 1000)
+                    .append(" index build ms: ").append(buildNs / 1_000_000)
+                    .append(" hits ").append(bigOldHits).append('/').append(bigNewHits).append('\n');
+
+            // SQLite: per-row bodies vs batched cursor over 1000 notes.
+            File dbFile = new File(getTargetContext().getCacheDir(), "perf-bench.db");
+            dbFile.delete();
+            SQLiteDatabase db = SQLiteDatabase.openOrCreateDatabase(dbFile, null);
+            db.execSQL("CREATE TABLE notes(id TEXT PRIMARY KEY, body TEXT)");
+            db.beginTransaction();
+            StringBuilder bodyText = new StringBuilder();
+            for (int i = 0; i < 120; i++) bodyText.append("这是一段较长的笔记正文，用来模拟真实便签内容。");
+            for (int i = 0; i < 1000; i++) {
+                db.execSQL("INSERT INTO notes VALUES(?,?)", new Object[] { "id" + i, "标题" + i + bodyText });
+            }
+            db.setTransactionSuccessful();
+            db.endTransaction();
+            for (int round = 0; round < 2; round++) {
+                t0 = System.nanoTime();
+                int total = 0;
+                for (int i = 0; i < 1000; i++) {
+                    android.database.Cursor c = db.rawQuery("SELECT body FROM notes WHERE id=?", new String[] { "id" + i });
+                    if (c.moveToFirst()) total += c.getString(0).length();
+                    c.close();
+                }
+                long oneByOne = System.nanoTime() - t0;
+                t0 = System.nanoTime();
+                int total2 = 0;
+                for (int start = 0; start < 1000; start += 64) {
+                    StringBuilder marks = new StringBuilder();
+                    String[] args = new String[Math.min(64, 1000 - start)];
+                    for (int i = 0; i < args.length; i++) {
+                        if (i > 0) marks.append(',');
+                        marks.append('?');
+                        args[i] = "id" + (start + i);
+                    }
+                    android.database.Cursor c = db.rawQuery("SELECT body FROM notes WHERE id IN (" + marks + ")", args);
+                    while (c.moveToNext()) total2 += c.getString(0).length();
+                    c.close();
+                }
+                long batch = System.nanoTime() - t0;
+                out.append("sqlite 1k per-row ms: ").append(oneByOne / 1_000_000).append(" batch64 ms: ")
+                        .append(batch / 1_000_000).append(" chars ").append(total2).append('\n');
+            }
+            db.close();
+            dbFile.delete();
+
+            runOnMainSync(() -> activity.finish());
+            result.putString("stream", "\n" + out + "PERF DONE\n");
+            finish(Activity.RESULT_OK, result);
+        } catch (Throwable t) {
+            result.putString("stream", "\n" + out + "FAIL: " + android.util.Log.getStackTraceString(t));
+            finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    private void launch() {
+        Intent intent = new Intent().setClassName(getTargetContext(), "com.jy.notewatermark.ConfigActivity");
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        activity = startActivitySync(intent);
+        waitForIdleSync();
+    }
+
+    private void count(View v, int[] counts) {
+        counts[0]++;
+        if (v instanceof TextView) counts[1]++;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) count(g.getChildAt(i), counts);
+        }
+    }
+}

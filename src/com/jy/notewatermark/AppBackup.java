@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -49,6 +50,7 @@ final class AppBackup {
         try {
             sink = ExportKit.openDownload(context, name);
             ZipOutputStream zip = new ZipOutputStream(sink.stream);
+            zip.setLevel(Deflater.BEST_SPEED);
             try {
                 int done = 0;
                 for (File file : files) {
@@ -167,11 +169,11 @@ final class AppBackup {
         InputStream in = new FileInputStream(file);
         try {
             ZipEntry entry = new ZipEntry(name);
-            if (isMedia(name)) {
+            if (ExportKit.isMedia(name)) {
                 entry.setMethod(ZipEntry.STORED);
                 entry.setSize(file.length());
                 entry.setCompressedSize(file.length());
-                entry.setCrc(crc(file));
+                entry.setCrc(crc(file, BUFFER));
             }
             zip.putNextEntry(entry);
             int read;
@@ -184,25 +186,13 @@ final class AppBackup {
         }
     }
 
-    private static boolean isMedia(String name) {
-        String lower = name.toLowerCase(Locale.ROOT);
-        return lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png")
-                || lower.endsWith(".webp") || lower.endsWith(".gif") || lower.endsWith(".mp4")
-                || lower.endsWith(".mp3") || lower.endsWith(".ogg") || lower.endsWith(".m4a")
-                || lower.endsWith(".zip") || lower.endsWith(".apk");
-    }
-
-    private static long crc(File file) throws Exception {
+    private static long crc(File file, byte[] buffer) throws Exception {
         java.util.zip.CRC32 crc = new java.util.zip.CRC32();
-        InputStream in = new FileInputStream(file);
-        try {
-            byte[] buffer = new byte[32 * 1024];
+        try (InputStream in = new FileInputStream(file)) {
             int read;
             while ((read = in.read(buffer)) > 0) {
                 crc.update(buffer, 0, read);
             }
-        } finally {
-            in.close();
         }
         return crc.getValue();
     }

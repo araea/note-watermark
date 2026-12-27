@@ -1,0 +1,29 @@
+# 素笺自动更新：国内镜像（阿里云「bot」）。
+# 只公开单页下载、清单 latest.json 与带版本的已签名 APK。
+# 版本化 APK 一年 immutable，清单与页面 no-cache；清单最后原子替换，读者永远看到完整版本。
+redir /note-watermark /note-watermark/ 308
+
+handle_path /note-watermark/* {
+	root * /var/www/note-watermark
+	header {
+		?Cache-Control "no-cache"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		X-Robots-Tag "noindex, nofollow"
+		Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		-Server
+		-X-Powered-By
+	}
+	@apk path_regexp ^/NoteWatermark-[0-9]+\.[0-9]+\.[0-9]+\.apk$
+	header @apk {
+		Cache-Control "public, max-age=31536000, immutable"
+		Content-Type "application/vnd.android.package-archive"
+		Content-Disposition "attachment"
+	}
+	@json path /latest.json
+	header @json {
+		Cache-Control "no-cache"
+		Content-Type "application/json; charset=utf-8"
+	}
+	file_server
+}

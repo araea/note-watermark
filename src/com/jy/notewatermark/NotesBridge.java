@@ -8,6 +8,11 @@ import android.database.Cursor;
  * The settings screen's one conversation with a hook: it hands a notes app's process the
  * current footer settings and learns which build of the hook answered. Blocking; call
  * it off the main thread.
+ *
+ * When the framework's binder is available it already knows the scope and which targets
+ * are running with the module loaded, so the common cases (ready, stale, needs scope)
+ * take a binder call instead of waking a content provider. Only when the binder is
+ * absent does it fall back to probing the app directly.
  */
 final class NotesBridge {
     /**
@@ -18,21 +23,18 @@ final class NotesBridge {
      */
     static final int ACTIVE = 1, STALE = 2, INACTIVE = 3, MISSING = 4, IDLE = 5, NEEDS_SCOPE = 6;
 
-    /**
-     * The state to show for an app: the probe's answer when there is one, otherwise what the
-     * framework knows. The probe cannot wake an app that is not running (ColorOS refuses to
-     * start another app's process for a content provider), so silence alone is not proof
-     * that the module is off.
-     */
     static int resolve(Context context, NotesApp app) {
-        int probe = sync(context, app);
-        if (probe != INACTIVE) return probe;
-        if (!Remote.bound()) return INACTIVE;
-        java.util.List<String> scope = Remote.scope();
-        if (scope != null && !scope.contains(app.pkg)) return NEEDS_SCOPE;
-        Remote.Running running = Remote.running(app);
-        if (running == null || !running.any) return IDLE;
-        return running.stale ? STALE : ACTIVE;
+        if (!installed(context, app)) return MISSING;
+        if (Remote.bound()) {
+            java.util.List<String> scope = Remote.scope();
+            if (scope != null && !scope.contains(app.pkg)) return NEEDS_SCOPE;
+            Remote.Running running = Remote.running(app);
+            if (running != null) {
+                if (!running.any) return IDLE;
+                return running.stale ? STALE : ACTIVE;
+            }
+        }
+        return sync(context, app);
     }
 
     static int sync(Context context, NotesApp app) {

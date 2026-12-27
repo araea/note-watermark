@@ -12,7 +12,7 @@ import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
-import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.zip.Deflater;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.ZipOutputStream;
 
@@ -53,6 +54,8 @@ final class PaperExporter {
     private static final String DIR_RECYCLED = "回收站";
     private static final int NOTEBOOK_DEPTH_LIMIT = 16;
     private static final int CHUNK = 512 * 1024;
+    /** Slots whose bodies are fetched per query; cuts four queries per note to one per batch. */
+    private static final int BODY_BATCH = 32;
 
     private static final String ZSTD = "com.github.luben.zstd.Zstd";
     private static final String ZSTD_CONTEXT = "com.github.luben.zstd.ZstdDecompressCtx";
@@ -250,7 +253,8 @@ final class PaperExporter {
             Set<String> selected) {
         List<Note> result = new ArrayList<Note>();
         Cursor cursor = db.rawQuery("SELECT note_id, notebook_id, title, encrypted, deleted,"
-                + " recycle_time, create_time, update_time FROM notes ORDER BY update_time DESC", null);
+                + " recycle_time, create_time, update_time, substr(plain_text, 1, 200)"
+                + " FROM notes ORDER BY update_time DESC", null);
         try {
             while (cursor.moveToNext()) {
                 String id = cursor.getString(0);
@@ -266,6 +270,7 @@ final class PaperExporter {
                 note.recycled = cursor.getLong(5) > 0;
                 note.createTime = cursor.getLong(6);
                 note.updateTime = cursor.getLong(7);
+                note.snippet = ExportKit.emptyIfNull(cursor.getString(8));
 
                 Notebook notebook = notebooks.get(cursor.getString(1));
                 note.notebook = notebook != null && !notebook.deleted ? notebook : null;
@@ -304,6 +309,46 @@ final class PaperExporter {
         return out.toByteArray();
     }
 
+    /** The two body columns of one note; a batch query fills this for many notes at once. */
+    private static final class Body {
+        String text;
+        byte[] document;
+    }
+
+    /**
+     * Reads plain_text and tiptap_json for a batch of slots with one cursor. A row larger
+     * than the cursor window aborts the rest; those notes fall back to {@link #readColumn}.
+     */
+    private static void readBodyBatch(SQLiteDatabase db, List<Slot> slots, int from, int to,
+            Map<String, Body> out) {
+        if (from >= to) return;
+        StringBuilder placeholders = new StringBuilder();
+        String[] args = new String[to - from];
+        for (int i = from; i < to; i++) {
+            if (i > from) placeholders.append(',');
+            placeholders.append('?');
+            args[i - from] = slots.get(i).note.id;
+        }
+        Cursor cursor = null;
+        try {
+            cursor = db.rawQuery("SELECT note_id, plain_text, tiptap_json FROM notes"
+                    + " WHERE note_id IN (" + placeholders + ")", args);
+            while (cursor.moveToNext()) {
+                String id = cursor.getString(0);
+                if (id == null) continue;
+                Body body = new Body();
+                body.text = ExportKit.emptyIfNull(cursor.getString(1));
+                byte[] blob = cursor.getBlob(2);
+                body.document = blob == null ? new byte[0] : blob;
+                out.put(id, body);
+            }
+        } catch (Throwable failedOrLargeRow) {
+            // The caller reads missing notes individually with the chunked fallback.
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+    }
+
     // ---------------------------------------------------------------- writing
 
     private static final class Summary {
@@ -316,7 +361,6 @@ final class PaperExporter {
         final Note note;
         final String directory;
         final String name;
-        String text;
 
         Slot(Note note, String directory, String name) {
             this.note = note;
@@ -354,56 +398,65 @@ final class PaperExporter {
             int index = used == null ? 1 : used + 1;
             counters.put(directory, index);
 
-            String text = null;
-            if (TextUtils.isEmpty(note.title) || note.title.trim().isEmpty()) {
-                text = new String(readColumn(db, "plain_text", note.id), "UTF-8");
-            }
+            String titleSource = note.snippet;
             Slot slot = new Slot(note, directory, String.format(Locale.US, "%03d", index) + "_"
-                    + ExportKit.fileTitle(displayTitle(note, text == null ? "" : text)));
-            slot.text = text;
+                    + ExportKit.fileTitle(displayTitle(note, titleSource == null ? "" : titleSource)));
             slots.add(slot);
             byId.put(note.id, slot);
         }
 
-        // Pass two: write them.
-        ZipOutputStream zip = new ZipOutputStream(out, Charset.forName("UTF-8"));
+        // Pass two: write them, reading bodies in batches of slots.
+        ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8);
+        zip.setLevel(Deflater.BEST_SPEED);
         try {
             ClassLoader loader = context.getClassLoader();
             byte[] buffer = new byte[64 * 1024];
             int total = slots.size();
-            for (Slot slot : slots) {
+            Map<String, Body> bodies = new HashMap<String, Body>();
+            int batchStart = -1, batchEnd = -1;
+            for (int slotIndex = 0; slotIndex < total; slotIndex++) {
+                Slot slot = slots.get(slotIndex);
                 if (ExportProgress.cancelled()) {
                     summary.cancelled = true;
                     break;
                 }
+                if (slotIndex < batchStart || slotIndex >= batchEnd) {
+                    bodies.clear();
+                    batchStart = slotIndex;
+                    batchEnd = Math.min(total, slotIndex + BODY_BATCH);
+                    readBodyBatch(db, slots, batchStart, batchEnd, bodies);
+                }
                 Note note = slot.note;
-                String text = slot.text != null ? slot.text
-                        : new String(readColumn(db, "plain_text", note.id), "UTF-8");
+                Body body = bodies.get(note.id);
+                String text = body != null ? body.text
+                        : new String(readColumn(db, "plain_text", note.id), StandardCharsets.UTF_8);
                 String title = displayTitle(note, text);
                 ExportProgress.step(summary.exported, total, title);
-                String document = decode(readColumn(db, "tiptap_json", note.id), loader);
+                byte[] documentBytes = body != null ? body.document
+                        : readColumn(db, "tiptap_json", note.id);
+                String document = decode(documentBytes, loader);
                 String base = slot.directory + "/" + slot.name;
 
                 ExportKit.writeEntry(zip, base + ".txt",
-                        plainText(note, slot.directory, tags.get(note.id), text).getBytes("UTF-8"));
+                        plainText(note, slot.directory, tags.get(note.id), text).getBytes(StandardCharsets.UTF_8));
                 Map<String, String> files = new HashMap<String, String>();
                 summary.attachments += writeAttachments(context, zip, base + "_附件/", note, files, buffer);
 
-                String body = null;
+                String html = null;
                 if (document != null) {
                     try {
-                        body = Tiptap.toHtml(document, resolver(slot, byId, files));
+                        html = Tiptap.toHtml(document, resolver(slot, byId, files));
                     } catch (RuntimeException unreadable) {
-                        body = null;
+                        html = null;
                     }
                 }
-                if (body == null && !text.trim().isEmpty()) {
-                    body = fromPlainText(text);
+                if (html == null && !text.trim().isEmpty()) {
+                    html = fromPlainText(text);
                     summary.plainOnly++;
                 }
-                if (body != null) {
+                if (html != null) {
                     ExportKit.writeEntry(zip, base + ".html",
-                            htmlDocument(note, text, body).getBytes("UTF-8"));
+                            htmlDocument(note, text, html).getBytes(StandardCharsets.UTF_8));
                 }
                 summary.exported++;
                 ExportProgress.step(summary.exported, total, title);
@@ -413,7 +466,7 @@ final class PaperExporter {
                 if (count > 0) summary.notebooksUsed++;
             }
             ExportKit.writeEntry(zip, "导出说明.txt",
-                    readme(summary, perDirectory).getBytes("UTF-8"));
+                    readme(summary, perDirectory).getBytes(StandardCharsets.UTF_8));
         } finally {
             zip.finish();
             zip.close();
@@ -438,7 +491,7 @@ final class PaperExporter {
                 return readAll(new GZIPInputStream(new ByteArrayInputStream(blob)));
             }
             if (blob[0] == '{') {
-                return new String(blob, "UTF-8");
+                return new String(blob, StandardCharsets.UTF_8);
             }
         } catch (Throwable t) {
             Main.log("could not unpack a note: " + t);
@@ -452,38 +505,59 @@ final class PaperExporter {
      * JNI code looks up, so the stream class aborts the whole process when touched, while
      * the native entry points keep the names the library binds them to.
      */
-    private static byte[] unzstd(byte[] frame, ClassLoader loader) throws Exception {
-        Class<?> zstd = Class.forName(ZSTD, true, loader);
-        Class<?> context = Class.forName(ZSTD_CONTEXT, true, loader);
-        Method frameSize = zstd.getDeclaredMethod("getFrameContentSize0",
-                byte[].class, int.class, int.class, boolean.class);
-        Method isError = zstd.getDeclaredMethod("isError", long.class);
-        Method init = context.getDeclaredMethod("init");
-        Method free = context.getDeclaredMethod("free", long.class);
-        Method decompress = context.getDeclaredMethod("decompressByteArray0", long.class,
-                byte[].class, int.class, int.class, byte[].class, int.class, int.class);
-        frameSize.setAccessible(true);
-        init.setAccessible(true);
-        free.setAccessible(true);
-        decompress.setAccessible(true);
+    private static final class ZstdApi {
+        Method frameSize, isError, init, free, decompress;
+    }
 
-        long size = (Long) frameSize.invoke(null, frame, 0, frame.length, false);
+    private static volatile ClassLoader apiLoader;
+    private static volatile ZstdApi api;
+
+    /** Reflection is done once per process instead of once per note. */
+    private static ZstdApi api(ClassLoader loader) throws Exception {
+        ZstdApi cached = api;
+        if (cached != null && apiLoader == loader) return cached;
+        synchronized (PaperExporter.class) {
+            if (api != null && apiLoader == loader) return api;
+            Class<?> zstd = Class.forName(ZSTD, true, loader);
+            Class<?> context = Class.forName(ZSTD_CONTEXT, true, loader);
+            ZstdApi fresh = new ZstdApi();
+            fresh.frameSize = zstd.getDeclaredMethod("getFrameContentSize0",
+                    byte[].class, int.class, int.class, boolean.class);
+            fresh.isError = zstd.getDeclaredMethod("isError", long.class);
+            fresh.init = context.getDeclaredMethod("init");
+            fresh.free = context.getDeclaredMethod("free", long.class);
+            fresh.decompress = context.getDeclaredMethod("decompressByteArray0", long.class,
+                    byte[].class, int.class, int.class, byte[].class, int.class, int.class);
+            fresh.frameSize.setAccessible(true);
+            fresh.isError.setAccessible(true);
+            fresh.init.setAccessible(true);
+            fresh.free.setAccessible(true);
+            fresh.decompress.setAccessible(true);
+            apiLoader = loader;
+            api = fresh;
+            return fresh;
+        }
+    }
+
+    private static byte[] unzstd(byte[] frame, ClassLoader loader) throws Exception {
+        ZstdApi methods = api(loader);
+        long size = (Long) methods.frameSize.invoke(null, frame, 0, frame.length, false);
         if (size < 0 || size > ZSTD_MAX) {
             Main.log("a note's size is not stored in its frame: " + size);
             return null;
         }
         byte[] plain = new byte[(int) size];
-        long handle = (Long) init.invoke(null);
+        long handle = (Long) methods.init.invoke(null);
         if (handle == 0) return null;
         try {
-            long written = (Long) decompress.invoke(null, handle, plain, 0, plain.length,
+            long written = (Long) methods.decompress.invoke(null, handle, plain, 0, plain.length,
                     frame, 0, frame.length);
-            if ((Boolean) isError.invoke(null, written) || written != size) {
+            if ((Boolean) methods.isError.invoke(null, written) || written != size) {
                 Main.log("a note did not unpack: " + written);
                 return null;
             }
         } finally {
-            free.invoke(null, handle);
+            methods.free.invoke(null, handle);
         }
         return plain;
     }
@@ -496,7 +570,7 @@ final class PaperExporter {
             while ((read = in.read(buffer)) > 0) {
                 out.write(buffer, 0, read);
             }
-            return new String(out.toByteArray(), "UTF-8");
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
         } finally {
             in.close();
         }
@@ -703,6 +777,7 @@ final class PaperExporter {
     private static final class Note {
         String id;
         String title;
+        String snippet;
         Notebook notebook;
         boolean recycled;
         boolean encrypted;

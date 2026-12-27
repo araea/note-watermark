@@ -124,19 +124,50 @@ final class ExportKit {
         zip.closeEntry();
     }
 
+    /**
+     * Copies a file into the archive. Pictures and other already-compressed media are
+     * stored as-is: deflating them burns CPU for no size gain, and a note archive with
+     * many images finishes far sooner.
+     */
     static void copyEntry(ZipOutputStream zip, String name, File file, byte[] buffer)
             throws Exception {
-        InputStream in = new FileInputStream(file);
-        try {
-            zip.putNextEntry(new ZipEntry(name));
+        boolean stored = isMedia(name);
+        ZipEntry entry = new ZipEntry(name);
+        if (stored) {
+            entry.setMethod(ZipEntry.STORED);
+            entry.setSize(file.length());
+            entry.setCompressedSize(file.length());
+            entry.setCrc(crc(file, buffer));
+        }
+        try (InputStream in = new FileInputStream(file)) {
+            zip.putNextEntry(entry);
             int read;
             while ((read = in.read(buffer)) > 0) {
                 zip.write(buffer, 0, read);
             }
             zip.closeEntry();
-        } finally {
-            in.close();
         }
+    }
+
+    static boolean isMedia(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png")
+                || lower.endsWith(".webp") || lower.endsWith(".gif") || lower.endsWith(".bmp")
+                || lower.endsWith(".heic") || lower.endsWith(".avif")
+                || lower.endsWith(".mp4") || lower.endsWith(".mov") || lower.endsWith(".mkv")
+                || lower.endsWith(".mp3") || lower.endsWith(".ogg") || lower.endsWith(".m4a")
+                || lower.endsWith(".opus")
+                || lower.endsWith(".zip") || lower.endsWith(".gz") || lower.endsWith(".apk")
+                || lower.endsWith(".pdf");
+    }
+
+    private static long crc(File file, byte[] buffer) throws Exception {
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        try (InputStream in = new FileInputStream(file)) {
+            int read;
+            while ((read = in.read(buffer)) > 0) crc.update(buffer, 0, read);
+        }
+        return crc.getValue();
     }
 
     // ------------------------------------------------------------------ naming

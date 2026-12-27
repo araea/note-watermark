@@ -3,7 +3,11 @@
 set -euo pipefail
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 cd "$ROOT"
-args=(assembleRelease --no-daemon)
+args=(assembleRelease)
+# Resolved artifacts are cached locally; skip the slow remote metadata check unless asked.
+if [ "${ONLINE:-0}" != "1" ]; then
+  args+=(--offline)
+fi
 # Android/Termux needs a native ARM aapt2 instead of the desktop Maven executable.
 if [ -n "${TERMUX_VERSION:-}" ]; then
   export GRADLE_OPTS="${GRADLE_OPTS:-} -Dorg.gradle.native=false"

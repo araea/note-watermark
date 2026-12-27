@@ -1,720 +1,702 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    One screen, two tasks, laid out as the M3 Expressive segmented list Android's own
-    settings use: grouped items on a surfaceContainer page, 2dp seams inside a group,
-    a small primary header above each group.
-
-    Status  - one item per installed notes app: the module either works (quiet) or says
-              what to do (loud).
-    Share   - preview first, then the three outcomes as a compact radio list, then the
-              text field when the custom line is chosen. The preview sits right above the
-              control that changes it; one supporting line explains the chosen outcome.
-    Export  - one row per installed app: export button plus a selection button, then a
-              backup row, live progress with cancel, and the outcome line.
-    Update  - this app's version, said quietly, and whether it looks for new ones by itself.
-              A new version also gets its own card above everything else (item_update).
+    One screen, three jobs in order of use: does it work, how should the share footer
+    look, and getting notes out. Every section is a compact card on the paper surface;
+    the whole page fits a phone screen for the common case so nothing hides behind a scroll.
 -->
-<androidx.coordinatorlayout.widget.CoordinatorLayout
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/root"
+    android:id="@+id/scroll"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?attr/colorSurfaceContainer"
-    android:focusableInTouchMode="true">
+    android:clipToPadding="false"
+    android:fillViewport="true"
+    android:fitsSystemWindows="true"
+    android:overScrollMode="ifContentScrolls">
 
-    <com.google.android.material.appbar.AppBarLayout
-        android:id="@+id/appBar"
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="?attr/colorSurfaceContainer"
-        app:elevation="0dp"
-        app:liftOnScroll="true"
-        app:liftOnScrollColor="?attr/colorSurfaceContainerHigh">
+        android:layout_height="wrap_content">
 
-        <com.google.android.material.appbar.CollapsingToolbarLayout
-            android:id="@+id/collapsing"
-            style="@style/Widget.Material3Expressive.CollapsingToolbar.Large"
+        <LinearLayout
+            android:id="@+id/content"
             android:layout_width="match_parent"
-            android:layout_height="?attr/collapsingToolbarLayoutLargeSize"
-            app:contentScrim="?attr/colorSurfaceContainerHigh"
-            app:layout_scrollFlags="scroll|exitUntilCollapsed|snap"
-            app:subtitle="@string/app_subtitle"
-            app:title="@string/app_name">
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:orientation="vertical"
+            android:paddingLeft="@dimen/page_gutter"
+            android:paddingTop="@dimen/space_xs"
+            android:paddingRight="@dimen/page_gutter"
+            android:paddingBottom="@dimen/space_lg">
 
-            <com.google.android.material.appbar.MaterialToolbar
-                android:id="@+id/toolbar"
-                style="@style/Widget.Material3Expressive.Toolbar"
-                android:layout_width="match_parent"
-                android:layout_height="?attr/actionBarSize"
-                app:layout_collapseMode="pin" />
-        </com.google.android.material.appbar.CollapsingToolbarLayout>
-    </com.google.android.material.appbar.AppBarLayout>
-
-    <androidx.core.widget.NestedScrollView
-        android:id="@+id/scroll"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:clipToPadding="false"
-        android:fillViewport="true"
-        app:layout_behavior="@string/appbar_scrolling_view_behavior">
-
-        <FrameLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content">
-
-            <LinearLayout
-                android:id="@+id/content"
+            <!-- ============================================== a new version, if any -->
+            <include
+                android:id="@+id/updateItem"
+                layout="@layout/item_update"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_gravity="top|center_horizontal"
-                android:orientation="vertical"
-                android:paddingLeft="@dimen/page_gutter"
-                android:paddingTop="@dimen/space_sm"
-                android:paddingRight="@dimen/page_gutter"
-                android:paddingBottom="@dimen/space_section">
+                android:layout_marginBottom="@dimen/space_sm"
+                android:visibility="gone" />
 
-                <!-- ============================================== a new version, if any -->
-                <include
-                    android:id="@+id/updateItem"
-                    layout="@layout/item_update"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="@dimen/space_lg"
-                    android:visibility="gone" />
+            <!-- ============================================================= header -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:minHeight="52dp"
+                android:orientation="horizontal"
+                android:paddingLeft="@dimen/space_xs"
+                android:paddingRight="@dimen/space_xs">
 
-                <!-- ============================================================ status -->
+                <ImageView
+                    android:id="@+id/brandMark"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:importantForAccessibility="no"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_launcher_monochrome" />
+
                 <LinearLayout
-                    android:id="@+id/statusGroup"
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:divider="@drawable/segment_gap"
-                    android:orientation="vertical"
-                    android:showDividers="middle">
+                    android:layout_marginLeft="@dimen/space_sm"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
-                    <include
-                        android:id="@+id/statusPaper"
-                        layout="@layout/item_status"
+                    <TextView
+                        style="@style/Text.Sujian.Brand"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
+                        android:layout_height="wrap_content"
+                        android:text="@string/app_name" />
 
-                    <include
-                        android:id="@+id/statusNotes"
-                        layout="@layout/item_status"
+                    <TextView
+                        style="@style/Text.Sujian.Meta"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content" />
+                        android:layout_height="wrap_content"
+                        android:text="@string/app_subtitle" />
                 </LinearLayout>
 
-                <!-- ============================================================= share -->
+                <TextView
+                    android:id="@+id/statusSummary"
+                    style="@style/Text.Sujian.Meta"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="@dimen/space_sm"
+                    android:paddingLeft="@dimen/space_sm"
+                    android:paddingTop="5dp"
+                    android:paddingRight="@dimen/space_sm"
+                    android:paddingBottom="5dp" />
+            </LinearLayout>
+
+            <!-- ============================================================ status -->
+            <LinearLayout
+                android:id="@+id/statusGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_sm"
+                android:baselineAligned="false"
+                android:orientation="horizontal">
+
+                <include
+                    android:id="@+id/statusPaper"
+                    layout="@layout/item_status"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1" />
+
+                <include
+                    android:id="@+id/statusNotes"
+                    layout="@layout/item_status"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="@dimen/space_sm"
+                    android:layout_weight="1" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/statusEmpty"
+                style="@style/Text.Sujian.Body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_sm"
+                android:padding="@dimen/card_padding"
+                android:text="@string/status_missing_detail"
+                android:visibility="gone" />
+
+            <!-- ============================================================= share -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="@dimen/space_xs"
+                android:paddingTop="@dimen/section_top"
+                android:paddingRight="@dimen/space_xs"
+                android:paddingBottom="@dimen/space_xs">
+
                 <TextView
                     android:id="@+id/shareSection"
                     style="@style/Text.Sujian.Section"
-                    android:layout_width="match_parent"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:paddingLeft="@dimen/space_lg"
-                    android:paddingTop="@dimen/space_xl"
-                    android:paddingRight="@dimen/space_lg"
-                    android:paddingBottom="@dimen/space_sm"
                     android:text="@string/share_section" />
 
+                <TextView
+                    style="@style/Text.Sujian.Meta"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="@dimen/space_sm"
+                    android:layout_weight="1"
+                    android:gravity="end"
+                    android:text="@string/apply_hint_short" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/shareCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clipToOutline="true"
+                android:orientation="vertical"
+                android:padding="@dimen/card_padding">
+
                 <LinearLayout
-                    android:id="@+id/shareGroup"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:divider="@drawable/segment_gap"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/previewLabel"
+                        style="@style/Text.Sujian.Meta"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/preview_label" />
+
+                    <TextView
+                        android:id="@+id/previewNote"
+                        style="@style/Text.Sujian.Meta"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginLeft="@dimen/space_sm"
+                        android:layout_weight="1"
+                        android:gravity="end"
+                        android:text="@string/preview_note" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/previewCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_xs"
                     android:orientation="vertical"
-                    android:showDividers="middle">
+                    android:padding="@dimen/card_padding">
 
-                    <!-- The sheet mirrors the real share picture: note, then the footer row. -->
-                    <com.google.android.material.listitem.ListItemLayout
+                    <TextView
+                        android:id="@+id/sampleTitle"
+                        style="@style/Text.Sujian.Title"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
+                        android:layout_height="wrap_content"
+                        android:text="@string/preview_sample_title" />
 
-                        <com.google.android.material.listitem.ListItemCardView
-                            android:id="@+id/previewCard"
-                            style="@style/Widget.Sujian.Segment"
+                    <TextView
+                        android:id="@+id/sampleBody"
+                        style="@style/Text.Sujian.Caption"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xxs"
+                        android:text="@string/preview_sample_body" />
+
+                    <LinearLayout
+                        android:id="@+id/previewFooter"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xs"
+                        android:orientation="vertical">
+
+                        <View
+                            android:id="@+id/previewDivider"
+                            android:layout_width="match_parent"
+                            android:layout_height="@dimen/hairline" />
+
+                        <TextView
+                            android:id="@+id/previewWatermark"
+                            style="@style/Text.Sujian.Caption"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            app:contentPaddingBottom="@dimen/space_lg"
-                            app:contentPaddingTop="@dimen/space_lg">
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:orientation="vertical">
-
-                                <TextView
-                                    android:id="@+id/previewLabel"
-                                    style="@style/Widget.Sujian.Overline"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:text="@string/preview_label" />
-
-                                <LinearLayout
-                                    android:id="@+id/previewSheet"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="@dimen/space_md"
-                                    android:orientation="vertical"
-                                    android:padding="@dimen/space_lg">
-
-                                    <TextView
-                                        android:id="@+id/sampleTitle"
-                                        style="@style/Text.Sujian.Title"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:text="@string/preview_sample_title" />
-
-                                    <TextView
-                                        android:id="@+id/sampleBody"
-                                        style="@style/Text.Sujian.Caption"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="@dimen/space_sm"
-                                        android:text="@string/preview_sample_body" />
-
-                                    <LinearLayout
-                                        android:id="@+id/previewFooter"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:layout_marginTop="@dimen/space_lg"
-                                        android:orientation="vertical">
-
-                                        <View
-                                            android:id="@+id/previewDivider"
-                                            android:layout_width="match_parent"
-                                            android:layout_height="@dimen/hairline" />
-
-                                        <TextView
-                                            android:id="@+id/previewWatermark"
-                                            style="@style/Text.Sujian.Caption"
-                                            android:layout_width="match_parent"
-                                            android:layout_height="wrap_content"
-                                            android:layout_marginTop="@dimen/space_md"
-                                            android:gravity="center" />
-                                    </LinearLayout>
-                                </LinearLayout>
-
-                                <TextView
-                                    android:id="@+id/previewNote"
-                                    style="@style/Text.Sujian.Caption"
-                                    android:layout_width="match_parent"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginTop="@dimen/space_sm"
-                                    android:text="@string/preview_note" />
-                            </LinearLayout>
-                        </com.google.android.material.listitem.ListItemCardView>
-                    </com.google.android.material.listitem.ListItemLayout>
-
-                    <!-- Three outcomes, one radio list; the supporting line below names the result. -->
-                    <com.google.android.material.listitem.ListItemLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
-
-                        <com.jy.notewatermark.ChoiceItem
-                            android:id="@+id/modeHidden"
-                            style="@style/Widget.Sujian.Segment.Choice"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content">
-
-                            <LinearLayout style="@style/Widget.Sujian.SegmentRow">
-
-                                <RadioButton
-                                    style="@style/Widget.Sujian.Radio"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content" />
-
-                                <TextView
-                                    style="@style/Widget.Sujian.Label"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginLeft="@dimen/space_lg"
-                                    android:layout_weight="1"
-                                    android:duplicateParentState="true"
-                                    android:text="@string/mode_hidden" />
-                            </LinearLayout>
-                        </com.jy.notewatermark.ChoiceItem>
-                    </com.google.android.material.listitem.ListItemLayout>
-
-                    <com.google.android.material.listitem.ListItemLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
-
-                        <com.jy.notewatermark.ChoiceItem
-                            android:id="@+id/modeBlank"
-                            style="@style/Widget.Sujian.Segment.Choice"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content">
-
-                            <LinearLayout style="@style/Widget.Sujian.SegmentRow">
-
-                                <RadioButton
-                                    style="@style/Widget.Sujian.Radio"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content" />
-
-                                <TextView
-                                    style="@style/Widget.Sujian.Label"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginLeft="@dimen/space_lg"
-                                    android:layout_weight="1"
-                                    android:duplicateParentState="true"
-                                    android:text="@string/mode_blank" />
-                            </LinearLayout>
-                        </com.jy.notewatermark.ChoiceItem>
-                    </com.google.android.material.listitem.ListItemLayout>
-
-                    <com.google.android.material.listitem.ListItemLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
-
-                        <com.jy.notewatermark.ChoiceItem
-                            android:id="@+id/modeCustom"
-                            style="@style/Widget.Sujian.Segment.Choice"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content">
-
-                            <LinearLayout style="@style/Widget.Sujian.SegmentRow">
-
-                                <RadioButton
-                                    style="@style/Widget.Sujian.Radio"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content" />
-
-                                <TextView
-                                    style="@style/Widget.Sujian.Label"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginLeft="@dimen/space_lg"
-                                    android:layout_weight="1"
-                                    android:duplicateParentState="true"
-                                    android:text="@string/mode_custom" />
-                            </LinearLayout>
-                        </com.jy.notewatermark.ChoiceItem>
-                    </com.google.android.material.listitem.ListItemLayout>
+                            android:layout_marginTop="@dimen/space_xs"
+                            android:gravity="center" />
+                    </LinearLayout>
                 </LinearLayout>
+
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/modeGroup"
+                    style="@style/Widget.Material3Expressive.MaterialButtonToggleGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    app:selectionRequired="true"
+                    app:singleSelection="true">
+
+                    <com.jy.notewatermark.ChoiceButton
+                        android:id="@+id/modeHidden"
+                        style="@style/Widget.Sujian.ToggleButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/mode_hidden" />
+
+                    <com.jy.notewatermark.ChoiceButton
+                        android:id="@+id/modeBlank"
+                        style="@style/Widget.Sujian.ToggleButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/mode_blank" />
+
+                    <com.jy.notewatermark.ChoiceButton
+                        android:id="@+id/modeCustom"
+                        style="@style/Widget.Sujian.ToggleButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/mode_custom" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
 
                 <TextView
                     android:id="@+id/modeDetail"
-                    style="@style/Text.Sujian.Body"
+                    style="@style/Text.Sujian.Caption"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:paddingLeft="@dimen/space_lg"
+                    android:paddingLeft="@dimen/space_xs"
                     android:paddingTop="@dimen/space_sm"
-                    android:paddingRight="@dimen/space_lg" />
+                    android:paddingRight="@dimen/space_xs" />
 
-                <com.google.android.material.listitem.ListItemLayout
+                <LinearLayout
                     android:id="@+id/inputItem"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_md"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:orientation="vertical"
                     android:visibility="gone">
 
-                    <com.google.android.material.listitem.ListItemCardView
-                        style="@style/Widget.Sujian.Segment"
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:id="@+id/inputLayout"
+                        style="@style/Widget.Sujian.Input"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        app:contentPaddingBottom="@dimen/space_lg"
-                        app:contentPaddingTop="@dimen/space_lg">
+                        android:hint="@string/watermark_hint"
+                        app:counterEnabled="true"
+                        app:counterMaxLength="80"
+                        app:endIconMode="clear_text"
+                        app:helperText="@string/mode_custom_empty"
+                        app:helperTextEnabled="true">
 
-                        <com.google.android.material.textfield.TextInputLayout
-                            android:id="@+id/inputLayout"
-                            style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/watermarkInput"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:hint="@string/watermark_hint"
-                            app:counterEnabled="true"
-                            app:counterMaxLength="80"
-                            app:endIconMode="clear_text"
-                            app:helperText="@string/mode_custom_empty"
-                            app:helperTextEnabled="true">
+                            android:imeOptions="actionDone"
+                            android:inputType="text"
+                            android:maxLines="1"
+                            android:saveEnabled="false" />
+                    </com.google.android.material.textfield.TextInputLayout>
+                </LinearLayout>
+            </LinearLayout>
 
-                            <com.google.android.material.textfield.TextInputEditText
-                                android:id="@+id/watermarkInput"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:imeOptions="actionDone"
-                                android:inputType="text"
-                                android:saveEnabled="false" />
-                        </com.google.android.material.textfield.TextInputLayout>
-                    </com.google.android.material.listitem.ListItemCardView>
-                </com.google.android.material.listitem.ListItemLayout>
 
-                <TextView
-                    android:id="@+id/applyHint"
-                    style="@style/Text.Sujian.Caption"
+            <!-- ============================================================ export -->
+            <LinearLayout
+                android:id="@+id/exportBlock"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:paddingLeft="@dimen/space_lg"
-                    android:paddingTop="@dimen/space_sm"
-                    android:paddingRight="@dimen/space_lg"
-                    android:text="@string/apply_hint" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingLeft="@dimen/space_xs"
+                    android:paddingTop="@dimen/section_top"
+                    android:paddingRight="@dimen/space_xs"
+                    android:paddingBottom="@dimen/space_xs">
 
-                <!-- ============================================================ export -->
-                <TextView
-                    android:id="@+id/exportSection"
-                    style="@style/Text.Sujian.Section"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingLeft="@dimen/space_lg"
-                    android:paddingTop="@dimen/space_xl"
-                    android:paddingRight="@dimen/space_lg"
-                    android:paddingBottom="@dimen/space_sm"
-                    android:text="@string/export_section" />
+                    <TextView
+                        android:id="@+id/exportSection"
+                        style="@style/Text.Sujian.Section"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/export_section" />
 
-                <com.google.android.material.listitem.ListItemLayout
+                    <TextView
+                        style="@style/Text.Sujian.Meta"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginLeft="@dimen/space_sm"
+                        android:layout_weight="1"
+                        android:gravity="end"
+                        android:text="@string/export_save_caption" />
+                </LinearLayout>
+
+                <LinearLayout
                     android:id="@+id/exportItem"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
+                    android:layout_height="wrap_content"
+                    android:clipToOutline="true"
+                    android:orientation="vertical"
+                    android:padding="@dimen/card_padding">
 
-                    <com.google.android.material.listitem.ListItemCardView
-                        style="@style/Widget.Sujian.Segment"
+                    <LinearLayout
+                        android:id="@+id/exportContent"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        app:contentPaddingBottom="@dimen/space_lg"
-                        app:contentPaddingTop="@dimen/space_lg">
+                        android:orientation="vertical">
 
-                        <LinearLayout
-                            android:id="@+id/exportContent"
+                        <TextView
+                            android:id="@+id/exportTitle"
+                            style="@style/Text.Sujian.Title"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:orientation="vertical">
+                            android:text="@string/export_title" />
+
+                        <TextView
+                            android:id="@+id/exportBody"
+                            style="@style/Text.Sujian.Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_xxs"
+                            android:text="@string/export_body" />
+
+                        <LinearLayout
+                            android:id="@+id/exportPrivacyRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_xs"
+                            android:baselineAligned="false"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:id="@+id/exportPrivacyIcon"
+                                android:layout_width="@dimen/icon_inline"
+                                android:layout_height="@dimen/icon_inline"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_lock" />
 
                             <TextView
-                                android:id="@+id/exportTitle"
-                                style="@style/Widget.Sujian.Label"
-                                android:layout_width="match_parent"
+                                android:id="@+id/exportPrivacy"
+                                style="@style/Text.Sujian.Meta"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="@string/export_title" />
+                                android:layout_marginLeft="@dimen/space_xs"
+                                android:text="@string/export_privacy" />
+                        </LinearLayout>
 
-                            <TextView
-                                android:id="@+id/exportBody"
-                                style="@style/Widget.Sujian.Supporting"
-                                android:layout_width="match_parent"
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_sm"
+                            android:baselineAligned="false"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/exportPaper"
+                                style="@style/Widget.Sujian.Button"
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:text="@string/export_body" />
+                                android:layout_weight="1"
+                                android:text="@string/export_action_paper"
+                                app:icon="@drawable/ic_export" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/pickPaper"
+                                style="@style/Widget.Sujian.Select"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginLeft="@dimen/space_sm"
+                                android:text="@string/export_select_action"
+                                app:icon="@drawable/ic_select" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_xs"
+                            android:baselineAligned="false"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/exportNotes"
+                                style="@style/Widget.Sujian.Button.Tonal"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/export_action_notes"
+                                app:icon="@drawable/ic_export" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/pickNotes"
+                                style="@style/Widget.Sujian.Select"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginLeft="@dimen/space_sm"
+                                android:text="@string/export_select_action"
+                                app:icon="@drawable/ic_select" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="@dimen/hairline"
+                            android:layout_marginTop="@dimen/space_sm"
+                            android:background="?attr/colorOutlineVariant" />
+
+                        <LinearLayout
+                            android:id="@+id/backupRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginLeft="-8dp"
+                            android:layout_marginRight="-8dp"
+                            android:background="?attr/selectableItemBackground"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:minHeight="@dimen/touch_target"
+                            android:orientation="horizontal"
+                            android:paddingLeft="@dimen/space_sm"
+                            android:paddingRight="@dimen/space_sm">
+
+                            <ImageView
+                                android:layout_width="22dp"
+                                android:layout_height="22dp"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_backup" />
 
                             <LinearLayout
-                                android:id="@+id/exportPrivacyRow"
-                                android:layout_width="match_parent"
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="@dimen/space_sm"
-                                android:baselineAligned="false"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <ImageView
-                                    android:id="@+id/exportPrivacyIcon"
-                                    android:layout_width="@dimen/icon_inline"
-                                    android:layout_height="@dimen/icon_inline"
-                                    android:importantForAccessibility="no"
-                                    android:src="@drawable/ic_lock" />
+                                android:layout_marginLeft="@dimen/space_md"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
 
                                 <TextView
-                                    android:id="@+id/exportPrivacy"
-                                    style="@style/Text.Sujian.Caption"
-                                    android:layout_width="wrap_content"
+                                    style="@style/Widget.Sujian.Label"
+                                    android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginLeft="@dimen/space_sm"
-                                    android:text="@string/export_privacy" />
+                                    android:text="@string/backup_row_title" />
+
+                                <TextView
+                                    style="@style/Widget.Sujian.Supporting"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:text="@string/backup_row_body" />
                             </LinearLayout>
 
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="@dimen/space_lg"
-                                android:baselineAligned="false"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <com.google.android.material.button.MaterialButton
-                                    android:id="@+id/exportPaper"
-                                    style="@style/Widget.Sujian.Export"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:text="@string/export_action_paper"
-                                    app:icon="@drawable/ic_export" />
-
-                                <com.google.android.material.button.MaterialButton
-                                    android:id="@+id/pickPaper"
-                                    style="@style/Widget.Sujian.Export.Select"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginLeft="@dimen/space_sm"
-                                    android:text="@string/export_select_action"
-                                    app:icon="@drawable/ic_select"
-                                    app:iconPadding="@dimen/space_xs"
-                                    app:iconSize="18dp" />
-                            </LinearLayout>
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="@dimen/space_sm"
-                                android:baselineAligned="false"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <com.google.android.material.button.MaterialButton
-                                    android:id="@+id/exportNotes"
-                                    style="@style/Widget.Sujian.Export.Tonal"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:text="@string/export_action_notes"
-                                    app:icon="@drawable/ic_export" />
-
-                                <com.google.android.material.button.MaterialButton
-                                    android:id="@+id/pickNotes"
-                                    style="@style/Widget.Sujian.Export.Select"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginLeft="@dimen/space_sm"
-                                    android:text="@string/export_select_action"
-                                    app:icon="@drawable/ic_select"
-                                    app:iconPadding="@dimen/space_xs"
-                                    app:iconSize="18dp" />
-                            </LinearLayout>
-
-                            <View
-                                android:layout_width="match_parent"
-                                android:layout_height="@dimen/hairline"
-                                android:layout_marginTop="@dimen/space_lg"
-                                android:background="?attr/colorOutlineVariant" />
-
-                            <LinearLayout
-                                android:id="@+id/backupRow"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginLeft="-8dp"
-                                android:layout_marginRight="-8dp"
-                                android:background="?attr/selectableItemBackground"
-                                android:clickable="true"
-                                android:focusable="true"
-                                android:gravity="center_vertical"
-                                android:minHeight="@dimen/touch_target"
-                                android:orientation="horizontal"
-                                android:paddingLeft="@dimen/space_sm"
-                                android:paddingRight="@dimen/space_sm">
-
-                                <ImageView
-                                    android:layout_width="24dp"
-                                    android:layout_height="24dp"
-                                    android:importantForAccessibility="no"
-                                    android:src="@drawable/ic_backup" />
-
-                                <LinearLayout
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginLeft="@dimen/space_md"
-                                    android:layout_weight="1"
-                                    android:orientation="vertical">
-
-                                    <TextView
-                                        style="@style/Widget.Sujian.Label"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:text="@string/backup_row_title" />
-
-                                    <TextView
-                                        style="@style/Widget.Sujian.Supporting"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:text="@string/backup_row_body" />
-                                </LinearLayout>
-
-                                <ImageView
-                                    android:layout_width="24dp"
-                                    android:layout_height="24dp"
-                                    android:importantForAccessibility="no"
-                                    android:src="@drawable/ic_chevron_right" />
-                            </LinearLayout>
-
-                            <LinearLayout
-                                android:id="@+id/exportProgressRow"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="@dimen/space_sm"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal"
-                                android:visibility="gone">
-
-                                <com.google.android.material.progressindicator.LinearProgressIndicator
-                                    android:id="@+id/exportProgress"
-                                    style="@style/Widget.Material3Expressive.LinearProgressIndicator.Wavy"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:importantForAccessibility="no"
-                                    android:indeterminate="true" />
-
-                                <com.google.android.material.button.MaterialButton
-                                    android:id="@+id/cancelExport"
-                                    style="@style/Widget.Sujian.Update.Text"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginLeft="@dimen/space_sm"
-                                    android:text="@string/export_cancel" />
-                            </LinearLayout>
-
-                            <TextView
-                                android:id="@+id/exportStatus"
-                                style="@style/Text.Sujian.Body"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="@dimen/space_md"
-                                android:visibility="gone" />
+                            <ImageView
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_chevron_right" />
                         </LinearLayout>
-                    </com.google.android.material.listitem.ListItemCardView>
-                </com.google.android.material.listitem.ListItemLayout>
 
-                <!-- ============================================================ update -->
+                        <LinearLayout
+                            android:id="@+id/exportProgressRow"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_xs"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:visibility="gone">
+
+                            <com.google.android.material.progressindicator.LinearProgressIndicator
+                                android:id="@+id/exportProgress"
+                                style="@style/Widget.Material3Expressive.LinearProgressIndicator.Wavy"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:importantForAccessibility="no"
+                                android:indeterminate="true" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/cancelExport"
+                                style="@style/Widget.Sujian.Button.Text"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginLeft="@dimen/space_xs"
+                                android:text="@string/export_cancel" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/exportStatus"
+                            style="@style/Text.Sujian.Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/space_sm"
+                            android:visibility="gone" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- ============================================================ update -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="@dimen/space_xs"
+                android:paddingTop="@dimen/section_top"
+                android:paddingRight="@dimen/space_xs"
+                android:paddingBottom="@dimen/space_xs">
+
                 <TextView
                     android:id="@+id/updateSection"
                     style="@style/Text.Sujian.Section"
-                    android:layout_width="match_parent"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:paddingLeft="@dimen/space_lg"
-                    android:paddingTop="@dimen/space_xl"
-                    android:paddingRight="@dimen/space_lg"
-                    android:paddingBottom="@dimen/space_sm"
                     android:text="@string/update_section" />
 
+                <TextView
+                    style="@style/Text.Sujian.Meta"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="@dimen/space_sm"
+                    android:layout_weight="1"
+                    android:gravity="end"
+                    android:text="@string/update_domestic_caption" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/updateGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clipToOutline="true"
+                android:orientation="vertical">
+
                 <LinearLayout
-                    android:id="@+id/updateGroup"
+                    android:id="@+id/versionCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:divider="@drawable/segment_gap"
-                    android:orientation="vertical"
-                    android:showDividers="middle">
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:foreground="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:minHeight="52dp"
+                    android:orientation="horizontal"
+                    android:padding="@dimen/card_padding">
 
-                    <com.google.android.material.listitem.ListItemLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
+                    <FrameLayout
+                        android:layout_width="@dimen/list_leading"
+                        android:layout_height="@dimen/list_leading"
+                        android:importantForAccessibility="noHideDescendants">
 
-                        <com.google.android.material.listitem.ListItemCardView
-                            android:id="@+id/versionCard"
-                            style="@style/Widget.Sujian.Segment"
+                        <ImageView
+                            android:id="@+id/versionIcon"
                             android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:clickable="true"
-                            android:focusable="true">
+                            android:layout_height="match_parent"
+                            android:padding="5dp" />
 
-                            <LinearLayout style="@style/Widget.Sujian.SegmentRow">
-
-                                <FrameLayout
-                                    android:layout_width="@dimen/list_leading"
-                                    android:layout_height="@dimen/list_leading"
-                                    android:importantForAccessibility="noHideDescendants">
-
-                                    <ImageView
-                                        android:id="@+id/versionIcon"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="match_parent"
-                                        android:padding="@dimen/space_sm" />
-
-                                    <com.google.android.material.loadingindicator.LoadingIndicator
-                                        android:id="@+id/versionLoading"
-                                        style="@style/Widget.Sujian.Loading"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="match_parent"
-                                        android:visibility="gone" />
-                                </FrameLayout>
-
-                                <LinearLayout
-                                    android:id="@+id/versionText"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginLeft="@dimen/space_lg"
-                                    android:layout_weight="1"
-                                    android:duplicateParentState="true"
-                                    android:orientation="vertical">
-
-                                    <TextView
-                                        android:id="@+id/versionTitle"
-                                        style="@style/Widget.Sujian.Label"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content" />
-
-                                    <TextView
-                                        android:id="@+id/versionDetail"
-                                        style="@style/Widget.Sujian.Supporting"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content" />
-                                </LinearLayout>
-
-                                <ImageView
-                                    android:id="@+id/versionAction"
-                                    style="@style/Widget.Material3.ImageView.ListItem.TrailingIcon"
-                                    android:layout_width="@dimen/list_leading_glyph"
-                                    android:layout_height="@dimen/list_leading_glyph"
-                                    android:layout_marginLeft="@dimen/space_lg"
-                                    android:importantForAccessibility="no"
-                                    android:src="@drawable/ic_refresh" />
-                            </LinearLayout>
-                        </com.google.android.material.listitem.ListItemCardView>
-                    </com.google.android.material.listitem.ListItemLayout>
-
-                    <com.google.android.material.listitem.ListItemLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content">
-
-                        <com.jy.notewatermark.SwitchItem
-                            android:id="@+id/autoCard"
-                            style="@style/Widget.Sujian.Segment.Choice"
+                        <com.google.android.material.loadingindicator.LoadingIndicator
+                            android:id="@+id/versionLoading"
+                            style="@style/Widget.Sujian.Loading"
                             android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:clickable="true"
-                            android:focusable="true">
+                            android:layout_height="match_parent"
+                            android:visibility="gone" />
+                    </FrameLayout>
 
-                            <LinearLayout style="@style/Widget.Sujian.SegmentRow">
+                    <LinearLayout
+                        android:id="@+id/versionText"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginLeft="@dimen/space_sm"
+                        android:layout_weight="1"
+                        android:duplicateParentState="true"
+                        android:orientation="vertical">
 
-                                <LinearLayout
-                                    android:id="@+id/autoText"
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:duplicateParentState="true"
-                                    android:orientation="vertical">
+                        <TextView
+                            android:id="@+id/versionTitle"
+                            style="@style/Widget.Sujian.Label"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content" />
 
-                                    <TextView
-                                        android:id="@+id/autoTitle"
-                                        style="@style/Widget.Sujian.Label"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content"
-                                        android:text="@string/auto_title" />
+                        <TextView
+                            android:id="@+id/versionDetail"
+                            style="@style/Widget.Sujian.Supporting"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
 
-                                    <TextView
-                                        android:id="@+id/autoDetail"
-                                        style="@style/Widget.Sujian.Supporting"
-                                        android:layout_width="match_parent"
-                                        android:layout_height="wrap_content" />
-                                </LinearLayout>
-
-                                <com.google.android.material.materialswitch.MaterialSwitch
-                                    android:id="@+id/autoSwitch"
-                                    style="@style/Widget.Material3.Switch.ListItem"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginLeft="@dimen/space_lg"
-                                    android:importantForAccessibility="no" />
-                            </LinearLayout>
-                        </com.jy.notewatermark.SwitchItem>
-                    </com.google.android.material.listitem.ListItemLayout>
+                    <ImageView
+                        android:id="@+id/versionAction"
+                        android:layout_width="@dimen/list_leading_glyph"
+                        android:layout_height="@dimen/list_leading_glyph"
+                        android:layout_marginLeft="@dimen/space_xs"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_refresh" />
                 </LinearLayout>
 
-                <TextView
-                    android:id="@+id/updateSource"
-                    style="@style/Text.Sujian.Caption"
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/hairline"
+                    android:layout_marginLeft="@dimen/card_padding"
+                    android:layout_marginRight="@dimen/card_padding"
+                    android:background="?attr/colorOutlineVariant" />
+
+                <LinearLayout
+                    android:id="@+id/autoCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:paddingLeft="@dimen/space_lg"
-                    android:paddingTop="@dimen/space_sm"
-                    android:paddingRight="@dimen/space_lg"
-                    android:text="@string/update_source" />
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:foreground="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:minHeight="52dp"
+                    android:orientation="horizontal"
+                    android:padding="@dimen/card_padding">
+
+                    <LinearLayout
+                        android:id="@+id/autoText"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:duplicateParentState="true"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/autoTitle"
+                            style="@style/Widget.Sujian.Label"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/auto_title" />
+
+                        <TextView
+                            android:id="@+id/autoDetail"
+                            style="@style/Widget.Sujian.Supporting"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/autoSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginLeft="@dimen/space_md"
+                        android:importantForAccessibility="no" />
+                </LinearLayout>
             </LinearLayout>
-        </FrameLayout>
-    </androidx.core.widget.NestedScrollView>
-</androidx.coordinatorlayout.widget.CoordinatorLayout>
+
+            <TextView
+                android:id="@+id/updateSource"
+                style="@style/Text.Sujian.Meta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingLeft="@dimen/space_xs"
+                android:paddingTop="@dimen/space_sm"
+                android:paddingRight="@dimen/space_xs"
+                android:text="@string/update_source" />
+        </LinearLayout>
+    </FrameLayout>
+</ScrollView>

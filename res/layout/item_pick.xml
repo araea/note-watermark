@@ -2,14 +2,15 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?attr/selectableItemBackground"
+    android:background="@drawable/pick_row_bg"
+    android:foreground="?attr/selectableItemBackground"
     android:gravity="center_vertical"
     android:minHeight="@dimen/touch_target"
     android:orientation="horizontal"
-    android:paddingLeft="@dimen/space_lg"
-    android:paddingTop="@dimen/space_sm"
-    android:paddingRight="@dimen/space_sm"
-    android:paddingBottom="@dimen/space_sm">
+    android:paddingLeft="@dimen/space_md"
+    android:paddingTop="@dimen/space_xs"
+    android:paddingRight="@dimen/space_xs"
+    android:paddingBottom="@dimen/space_xs">
 
     <LinearLayout
         android:layout_width="0dp"
@@ -22,24 +23,22 @@
             style="@style/Text.Sujian.Title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1" />
+            android:maxLines="2" />
 
         <TextView
             android:id="@+id/pickMeta"
-            style="@style/Text.Sujian.Caption"
+            style="@style/Text.Sujian.Meta"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:ellipsize="end"
-            android:maxLines="1" />
+            android:layout_marginTop="1dp"
+            android:maxLines="2" />
     </LinearLayout>
 
-    <CheckBox
+    <com.google.android.material.checkbox.MaterialCheckBox
         android:id="@+id/pickCheck"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginLeft="@dimen/space_sm"
+        android:layout_marginLeft="@dimen/space_xs"
         android:clickable="false"
         android:focusable="false"
         android:importantForAccessibility="no" />

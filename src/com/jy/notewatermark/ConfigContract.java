@@ -23,6 +23,8 @@ final class ConfigContract {
     static final String KEY_LAST_CUSTOM_TEXT = "last_custom_text";
     /** Per-app chosen note ids, newline separated; empty means every note. */
     static final String KEY_SELECTION_PREFIX = "selection_";
+    /** Last settled module status per app, so the screen paints its state before the check returns. */
+    static final String KEY_STATUS_PREFIX = "status_";
 
     static final String COLUMN_WATERMARK_TEXT = "watermark_text";
     static final String COLUMN_KEEP_BLANK_SPACE = "keep_blank_space";

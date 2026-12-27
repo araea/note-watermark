@@ -227,17 +227,7 @@ final class Updater {
         publish();
         attemptedAt = System.currentTimeMillis();
         try {
-            Release found;
-            try {
-                found = Release.parse(text(Release.SOURCE));
-            } catch (IOException | JSONException | RuntimeException primary) {
-                // The repository page sits behind a CDN that now and then turns callers away.
-                try {
-                    found = Release.parseGitHub(text(Release.FALLBACK));
-                } catch (IOException | JSONException | RuntimeException secondary) {
-                    throw primary;
-                }
-            }
+            Release found = fetchRelease();
             if (found == null) throw new Explained(app.getString(R.string.update_error_none));
             // What went wrong with another release says nothing about this one.
             if (release == null || !release.tag.equals(found.tag)) failure = note = "";
@@ -258,6 +248,33 @@ final class Updater {
         publish();
     }
 
+    /** The domestic mirror first; the repository page and its GitHub API are the fallbacks. */
+    private Release fetchRelease() throws IOException, JSONException {
+        Throwable first = null;
+        try {
+            Release mirror = Release.parseMirror(text(Release.MIRROR));
+            if (mirror != null) return mirror;
+        } catch (IOException | JSONException | RuntimeException error) {
+            first = error;
+        }
+        try {
+            Release source = Release.parse(text(Release.SOURCE));
+            if (source != null) return source;
+        } catch (IOException | JSONException | RuntimeException error) {
+            if (first == null) first = error;
+        }
+        try {
+            Release github = Release.parseGitHub(text(Release.FALLBACK));
+            if (github != null) return github;
+        } catch (IOException | JSONException | RuntimeException error) {
+            if (first == null) first = error;
+        }
+        if (first instanceof IOException) throw (IOException) first;
+        if (first instanceof JSONException) throw (JSONException) first;
+        if (first != null) throw new Explained(app.getString(R.string.update_error_page));
+        return null;
+    }
+
     private boolean newer() { return release != null && release.code > installed; }
 
     /** Nothing newer to install: drop what an earlier attempt left behind. */
@@ -267,7 +284,7 @@ final class Updater {
         File[] files = dir().listFiles();
         if (files == null) return;
         for (File file : files) {
-            if (!newer() || !file.equals(apk(release))) file.delete();
+            if (!newer() || (!file.equals(apk(release)) && !file.equals(part(release)))) file.delete();
         }
     }
 
@@ -429,6 +446,8 @@ final class Updater {
 
     private File apk(Release release) { return new File(dir(), "NoteWatermark-" + release.code + ".apk"); }
 
+    private File part(Release release) { return new File(dir(), apk(release).getName() + ".part"); }
+
     /** A finished earlier download that still checks out. */
     private boolean usable(File apk, Release release) {
         if (!apk.isFile() || apk.length() != release.size) return false;
@@ -441,13 +460,13 @@ final class Updater {
         }
     }
 
-    /** The repository's mirror first, GitHub if the mirror fails; verified before it counts. */
+    /** The domestic mirror first, the configured fallback second; verified before it counts. */
     private void download(Release release, File apk) throws IOException {
         File folder = dir();
         if (!folder.isDirectory() && !folder.mkdirs()) throw new Explained(app.getString(R.string.update_error_storage));
-        File part = new File(folder, apk.getName() + ".part");
+        File part = part(release);
         phase = DOWNLOADING;
-        done = 0;
+        done = part.isFile() ? Math.min(part.length(), release.size) : 0;
         total = release.size;
         publish();
         IOException last = null;
@@ -464,28 +483,55 @@ final class Updater {
                 }
                 return;
             } catch (IOException error) {
-                part.delete();
-                if (cancelled) throw error;
+                if (cancelled) {
+                    part.delete();
+                    throw error;
+                }
+                if (part.isFile() && part.length() == 0) part.delete();
                 last = error;
-                done = 0;
+                done = part.isFile() ? Math.min(part.length(), release.size) : 0;
                 publish();
             }
         }
         throw last != null ? last : new Explained(app.getString(R.string.update_error_none));
     }
 
+    /** Streams the APK into {@code .part}; an interrupted part is resumed with an HTTP Range request. */
     private void fetchTo(String url, File part, long size) throws IOException {
+        long existing = part.isFile() ? part.length() : 0;
+        if (existing > size) {
+            part.delete();
+            existing = 0;
+        }
+        boolean append = existing > 0 && existing < size;
         HttpURLConnection connection = null;
         try {
-            connection = open(url);
-            try (InputStream in = connection.getInputStream(); OutputStream out = new FileOutputStream(part)) {
+            connection = open(url, append ? "bytes=" + existing + "-" : null);
+            int code = connection.getResponseCode();
+            if (code == 206 && append) {
+                done = existing;
+            } else if (code == 200) {
+                existing = 0;
+                append = false;
+                done = 0;
+            } else if (code == 416) {
+                part.delete();
+                throw new Explained(app.getString(R.string.update_error_incomplete));
+            }
+            publish();
+            try (InputStream in = connection.getInputStream();
+                 OutputStream out = new FileOutputStream(part, append)) {
                 byte[] chunk = new byte[32 * 1024];
-                long count = 0, shown = 0;
+                long count = existing, shown = 0;
                 int read;
                 while ((read = in.read(chunk)) != -1) {
                     if (cancelled) throw new InterruptedIOException();
                     count += read;
-                    if (count > size) throw new Explained(app.getString(R.string.update_error_mismatch));
+                    if (count > size) {
+                        out.close();
+                        part.delete();
+                        throw new Explained(app.getString(R.string.update_error_mismatch));
+                    }
                     out.write(chunk, 0, read);
                     long now = System.currentTimeMillis();
                     if (now - shown >= 120 || count == size) {
@@ -531,11 +577,19 @@ final class Updater {
     }
 
     private HttpURLConnection open(String url) throws IOException {
+        return open(url, null);
+    }
+
+    private HttpURLConnection open(String url, String range) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         connection.setConnectTimeout(CONNECT_MS);
         connection.setReadTimeout(READ_MS);
         connection.setInstanceFollowRedirects(true);
         connection.setRequestProperty("User-Agent", agent);
+        if (range != null) {
+            connection.setRequestProperty("Range", range);
+            connection.setRequestProperty("Accept-Encoding", "identity");
+        }
         int code;
         try {
             code = connection.getResponseCode();
@@ -598,6 +652,27 @@ final class Updater {
             }
         } catch (PackageManager.NameNotFoundException impossible) {
             throw new Explained(app.getString(R.string.update_error_signature));
+        }
+        if (release.sha256 != null && !release.sha256.isEmpty()
+                && !release.sha256.equalsIgnoreCase(sha256(apk))) {
+            throw new Explained(app.getString(R.string.update_error_mismatch));
+        }
+    }
+
+    private static String sha256(File file) throws IOException {
+        try (InputStream in = new FileInputStream(file)) {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) != -1) digest.update(buffer, 0, read);
+            StringBuilder hex = new StringBuilder(64);
+            for (byte value : digest.digest()) {
+                hex.append(Character.forDigit((value >> 4) & 0xf, 16));
+                hex.append(Character.forDigit(value & 0xf, 16));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IOException(impossible);
         }
     }
 

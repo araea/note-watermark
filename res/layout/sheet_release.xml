@@ -20,10 +20,10 @@
 
     <TextView
         android:id="@+id/sheetMeta"
-        style="@style/Text.Sujian.Caption"
+        style="@style/Text.Sujian.Meta"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/space_xs"
+        android:layout_marginTop="@dimen/space_xxs"
         android:paddingLeft="@dimen/space_xl"
         android:paddingRight="@dimen/space_xl" />
 
@@ -31,7 +31,7 @@
         android:id="@+id/sheetScroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/space_md"
+        android:layout_marginTop="@dimen/space_sm"
         android:scrollbarStyle="outsideOverlay"
         android:scrollbars="vertical">
 
@@ -49,7 +49,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/space_sm"
+        android:layout_marginTop="@dimen/space_xs"
         android:gravity="end|center_vertical"
         android:orientation="horizontal"
         android:paddingLeft="@dimen/space_lg"
@@ -57,14 +57,14 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/sheetPage"
-            style="@style/Widget.Sujian.Update.Text"
+            style="@style/Widget.Sujian.Button.Text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/sheet_page" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/sheetUpdate"
-            style="@style/Widget.Sujian.Update"
+            style="@style/Widget.Sujian.Button"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginLeft="@dimen/space_sm"

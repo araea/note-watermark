@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -26,7 +27,6 @@ import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
 import android.text.style.TextAppearanceSpan;
 import android.util.TypedValue;
-import android.content.res.ColorStateList;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -34,15 +34,17 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.widget.NestedScrollView;
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.color.DynamicColors;
-import com.google.android.material.listitem.ListItemCardView;
-import com.google.android.material.listitem.ListItemLayout;
 import com.google.android.material.loadingindicator.LoadingIndicator;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
@@ -57,19 +59,16 @@ import java.util.Date;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
 
 /**
- * One screen for the one setting this module owns, plus the backup errand.
+ * One screen for the one setting this module owns, plus export and updates.
  *
- * The share preview is the subject: it shows the footer of the picture the notes
- * apps are about to produce, and the radio list right under it names the three
- * outcomes the hook can actually produce, each with what it does. Choices apply as
- * they are made, so there is no draft state, no save bar and no "are you sure" on
- * the way out. The setting is shared by both apps (「笔记」 and 「便签」); each gets its
- * own status line and its own export button, for the ones that are installed.
- *
- * Updates stay out of the way until there is one: then a card above everything says what
- * it brings, and one button carries it from download to the system installer.
+ * The page is a compact paper dashboard: two status tiles, the share preview with a
+ * connected M3E toggle group, the export card and the update card. Cards are flat with
+ * a hairline ring instead of elevation; every transition is scoped to the card that
+ * changed. Choices apply as they are made, so there is no draft state, no save bar and
+ * no "are you sure" on the way out.
  */
 public final class ConfigActivity extends Activity {
     /** Set by the update notification's button: start updating as soon as the screen is up. */
@@ -88,45 +87,54 @@ public final class ConfigActivity extends Activity {
             STATUS_MISSING = NotesBridge.MISSING, STATUS_IDLE = NotesBridge.IDLE,
             STATUS_SCOPE = NotesBridge.NEEDS_SCOPE;
 
-    /** One queue for every hand-off to the apps, so a later setting never lands before an earlier one. */
-    private static final ExecutorService BRIDGE = Executors.newSingleThreadExecutor();
+    /** One queue for every hand-off to the framework, so a later setting never lands before an earlier one. */
+    private static final ExecutorService BRIDGE = Executors.newSingleThreadExecutor(named("note-watermark-bridge"));
+    /** Status checks run in parallel and never block the framework hand-off queue. */
+    private static final ExecutorService PROBE = Executors.newFixedThreadPool(2, named("note-watermark-probe"));
+
+    private static ThreadFactory named(final String name) {
+        return new ThreadFactory() {
+            @Override public Thread newThread(Runnable run) {
+                Thread thread = new Thread(run, name);
+                thread.setDaemon(true);
+                return thread;
+            }
+        };
+    }
 
     /** Long enough that typing is not saved letter by letter, short enough to feel immediate. */
-    private static final long SAVE_DELAY_MS = 450L;
+    private static final long SAVE_DELAY_MS = 320L;
 
     private MaterialStyle ui;
     private SharedPreferences prefs;
 
-    private NestedScrollView scroll;
-    private LinearLayout content, shareGroup, statusGroup, previewSheet, previewFooter;
-    private ListItemCardView previewCard;
-    private ChoiceItem[] modeItems;
-    private ImageView exportPrivacyIcon;
-    private TextView previewLabel, sampleTitle, sampleBody, previewWatermark,
-            modeDetail, exportStatus, exportPrivacy;
-    private View previewDivider, inputItem, exportProgressRow;
+    private ScrollView scroll;
+    private LinearLayout content, statusGroup, shareCard, previewCard, previewFooter, inputItem, exportBlock, exportItem;
+    private LinearLayout updateGroup, autoText;
+    private View updateItem, updateCard, versionCard, backupRow, previewDivider, exportProgressRow;
+    private LinearLayout autoCard;
+    private MaterialButtonToggleGroup modeGroup;
+    private MaterialButton[] modeItems;
+    private ImageView brandMark, exportPrivacyIcon;
+    private TextView statusSummary, statusEmpty, previewLabel, previewNote, sampleTitle, sampleBody, previewWatermark,
+            modeDetail, exportTitle, exportBody, exportPrivacy, exportStatus, updateTitle,
+            updateDetail, updateMeta, updateStatus, versionTitle, versionDetail, autoTitle, autoDetail,
+            updateSource;
     private TextInputLayout inputLayout;
     private TextInputEditText watermarkInput;
     private MaterialButton[] exportButtons;
     private MaterialButton[] pickButtons;
-    private MaterialButton cancelExport;
-    private LinearProgressIndicator exportProgress;
+    private MaterialButton cancelExport, updateAction, updateNotes;
+    private LinearProgressIndicator exportProgress, updateProgress;
     private BottomSheetDialog backupSheet;
     /** One per app, in {@link NotesApp#ALL} order; only the installed ones are shown. */
     private StatusRow[] rows;
 
     private Updater updater;
     private Updater.State update;
-    private View updateItem;
-    private LinearLayout updateGroup;
-    private ListItemCardView updateCard, versionCard;
-    private SwitchItem autoCard;
-    private MaterialSwitch autoSwitch;
-    private ImageView updateIcon, versionIcon;
+    private ImageView updateIcon, versionIcon, versionAction;
     private LoadingIndicator versionLoading;
-    private TextView updateTitle, updateDetail, updateMeta, updateStatus, versionTitle, versionDetail, autoDetail;
-    private LinearProgressIndicator updateProgress;
-    private MaterialButton updateAction, updateNotes;
+    private MaterialSwitch autoSwitch;
     private BottomSheetDialog sheet;
     /** The confirmation screen already started, so a repeated snapshot does not open it twice. */
     private Intent confirmShown;
@@ -141,7 +149,7 @@ public final class ConfigActivity extends Activity {
     private final Remote.Listener remoteListener = () -> main.post(() -> {
         if (isFinishing() || isDestroyed()) return;
         publish();
-        checkModule();
+        checkModule(false);
     });
 
     @Override protected void onCreate(Bundle state) {
@@ -181,14 +189,17 @@ public final class ConfigActivity extends Activity {
                 : !saved.isEmpty() ? saved : mode == MODE_CUSTOM ? "" : lastCustom);
         watermarkInput.setSelection(watermarkInput.length());
 
-        for (int i = 0; i < modeItems.length; i++) {
-            final int choice = i;
-            modeItems[i].setOnClickListener(v -> choose(choice));
-        }
+        modeGroup.check(modeItems[mode].getId());
+        modeGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) return;
+            int choice = checkedId == modeItems[MODE_HIDDEN].getId() ? MODE_HIDDEN
+                    : checkedId == modeItems[MODE_BLANK].getId() ? MODE_BLANK : MODE_CUSTOM;
+            if (choice != mode) choose(choice);
+        });
         watermarkInput.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             public void onTextChanged(CharSequence s, int start, int before, int count) {
-                render();
+                render(false);
                 save();
             }
             public void afterTextChanged(Editable text) {}
@@ -201,7 +212,7 @@ public final class ConfigActivity extends Activity {
         });
         for (StatusRow row : rows) {
             row.card.setOnClickListener(v -> {
-                if (row.status == STATUS_SCOPE) requestScope(row); else check(row);
+                if (row.status == STATUS_SCOPE) requestScope(row); else check(row, true);
             });
         }
         for (int i = 0; i < exportButtons.length; i++) {
@@ -210,26 +221,28 @@ public final class ConfigActivity extends Activity {
             pickButtons[i].setOnClickListener(v -> openPicker(app));
         }
         cancelExport.setOnClickListener(v -> cancelExport());
-        findViewById(R.id.backupRow).setOnClickListener(v -> showBackup());
+        backupRow.setOnClickListener(v -> showBackup());
         versionCard.setOnClickListener(v -> updater.check(true));
         autoCard.setOnClickListener(v -> {
             updater.setAuto(!updater.auto());
+            ui.haptic(autoCard);
             updater.check(false);
             renderUpdate();
         });
         updateAction.setOnClickListener(v -> act());
         updateNotes.setOnClickListener(v -> showNotes());
 
-        render();
+        render(false);
         renderExport();
         renderStatus();
         renderUpdate();
-        segments(shareGroup);
-        segments(statusGroup);
-        segments(updateGroup);
-        checkModule();
+        manifestText();
+        checkModule(false);
         if (state != null) scroll.post(() -> scroll.scrollTo(0, state.getInt("scroll")));
 
+        // Hand the framework the saved settings before any status check, so a cold process
+        // already has the right footer waiting the first time Notes starts.
+        BRIDGE.execute(this::publish);
         updater.listen(updateListener);
         UpdateJob.schedule(this, updater.auto());
         // The screen says it all from here; the notification has done its job.
@@ -256,26 +269,42 @@ public final class ConfigActivity extends Activity {
         scroll = findViewById(R.id.scroll);
         content = findViewById(R.id.content);
         statusGroup = findViewById(R.id.statusGroup);
+        statusSummary = findViewById(R.id.statusSummary);
+        statusEmpty = findViewById(R.id.statusEmpty);
         rows = new StatusRow[] {
             new StatusRow(NotesApp.PAPER, findViewById(R.id.statusPaper)),
             new StatusRow(NotesApp.NOTES, findViewById(R.id.statusNotes)),
         };
-        shareGroup = findViewById(R.id.shareGroup);
+        shareCard = findViewById(R.id.shareCard);
         previewCard = findViewById(R.id.previewCard);
-        previewSheet = findViewById(R.id.previewSheet);
         previewFooter = findViewById(R.id.previewFooter);
         previewDivider = findViewById(R.id.previewDivider);
         previewWatermark = findViewById(R.id.previewWatermark);
         previewLabel = findViewById(R.id.previewLabel);
+        previewNote = findViewById(R.id.previewNote);
         sampleTitle = findViewById(R.id.sampleTitle);
         sampleBody = findViewById(R.id.sampleBody);
+        modeGroup = findViewById(R.id.modeGroup);
         modeDetail = findViewById(R.id.modeDetail);
-        modeItems = new ChoiceItem[] {
+        modeItems = new MaterialButton[] {
             findViewById(R.id.modeHidden), findViewById(R.id.modeBlank), findViewById(R.id.modeCustom),
         };
+        for (int i = 0; i < modeItems.length; i++) {
+            if (modeItems[i] instanceof ChoiceButton) ((ChoiceButton) modeItems[i]).setPosition(i);
+        }
         inputItem = findViewById(R.id.inputItem);
         inputLayout = findViewById(R.id.inputLayout);
         watermarkInput = findViewById(R.id.watermarkInput);
+        exportBlock = findViewById(R.id.exportBlock);
+        exportItem = findViewById(R.id.exportItem);
+        exportTitle = findViewById(R.id.exportTitle);
+        exportBody = findViewById(R.id.exportBody);
+        exportPrivacy = findViewById(R.id.exportPrivacy);
+        exportPrivacyIcon = findViewById(R.id.exportPrivacyIcon);
+        exportProgressRow = findViewById(R.id.exportProgressRow);
+        exportProgress = findViewById(R.id.exportProgress);
+        exportStatus = findViewById(R.id.exportStatus);
+        backupRow = findViewById(R.id.backupRow);
         exportButtons = new MaterialButton[] {
             findViewById(R.id.exportPaper), findViewById(R.id.exportNotes),
         };
@@ -283,11 +312,6 @@ public final class ConfigActivity extends Activity {
             findViewById(R.id.pickPaper), findViewById(R.id.pickNotes),
         };
         cancelExport = findViewById(R.id.cancelExport);
-        exportProgressRow = findViewById(R.id.exportProgressRow);
-        exportProgress = findViewById(R.id.exportProgress);
-        exportStatus = findViewById(R.id.exportStatus);
-        exportPrivacy = findViewById(R.id.exportPrivacy);
-        exportPrivacyIcon = findViewById(R.id.exportPrivacyIcon);
         updateItem = findViewById(R.id.updateItem);
         updateCard = findViewById(R.id.updateCard);
         updateIcon = findViewById(R.id.updateIcon);
@@ -301,25 +325,39 @@ public final class ConfigActivity extends Activity {
         updateGroup = findViewById(R.id.updateGroup);
         versionCard = findViewById(R.id.versionCard);
         versionIcon = findViewById(R.id.versionIcon);
+        versionAction = findViewById(R.id.versionAction);
         versionLoading = findViewById(R.id.versionLoading);
         versionTitle = findViewById(R.id.versionTitle);
         versionDetail = findViewById(R.id.versionDetail);
         autoCard = findViewById(R.id.autoCard);
+        autoText = findViewById(R.id.autoText);
         autoSwitch = findViewById(R.id.autoSwitch);
+        autoTitle = findViewById(R.id.autoTitle);
         autoDetail = findViewById(R.id.autoDetail);
+        updateSource = findViewById(R.id.updateSource);
+        brandMark = findViewById(R.id.brandMark);
     }
 
     /** Everything a token cannot express in XML: tinted shapes, limits, accessibility roles. */
     private void paint() {
-        previewSheet.setBackground(ui.shape(ui.paper, R.style.Shape_Sujian_Paper));
-        previewDivider.setBackgroundColor(ui.outline);
+        brandMark.setBackground(ui.shape(ui.primaryContainer, R.style.Shape_Sujian_Mark));
+        brandMark.setImageTintList(ColorStateList.valueOf(ui.primary));
+        brandMark.setClipToOutline(true);
+        previewCard.setBackground(ui.shape(ui.paper, R.style.Shape_Sujian_Paper));
+        previewDivider.setBackgroundColor(ui.outlineVariant);
+        shareCard.setBackground(ui.ring(ui.card, R.style.Shape_Sujian_Card));
+        exportItem.setBackground(ui.ring(ui.card, R.style.Shape_Sujian_Card));
+        updateGroup.setBackground(ui.ring(ui.card, R.style.Shape_Sujian_Card));
         exportPrivacyIcon.setImageTintList(ColorStateList.valueOf(ui.muted));
         watermarkInput.setFilters(new InputFilter[] { new InputFilter.LengthFilter(80) });
+        inputLayout.setEndIconTintList(ColorStateList.valueOf(ui.muted));
+        inputLayout.setEndIconOnClickListener(v -> clearWithUndo());
         heading(findViewById(R.id.shareSection));
         heading(findViewById(R.id.exportSection));
         heading(findViewById(R.id.updateSection));
-        // The card is a banner, not a list: its own surface, the badge and button carry the accent.
-        updateCard.setCardBackgroundColor(ui.primaryContainer);
+
+        // The update banner is not a list row: its own container and accent button carry it.
+        updateCard.setBackground(ui.shape(ui.primaryContainer, R.style.Shape_Sujian_Card));
         updateIcon.setBackground(ui.badge(MaterialShapes.SOFT_BURST, ui.primary));
         updateIcon.setImageTintList(ColorStateList.valueOf(ui.onPrimary));
         for (TextView text : new TextView[] { updateTitle, updateDetail, updateMeta }) {
@@ -332,50 +370,44 @@ public final class ConfigActivity extends Activity {
         ((View) versionTitle.getParent()).setImportantForAccessibility(
                 View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         versionCard.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        ((View) autoDetail.getParent()).setImportantForAccessibility(
-                View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        ((ListItemLayout) findViewById(R.id.exportItem)).updateAppearance(0, 1);
+        autoText.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        autoCard.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName(Switch.class.getName());
+                info.setCheckable(true);
+                info.setChecked(updater.auto());
+            }
+        });
+        statusSummary.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+
+        // The toggle buttons already report as radio buttons and mark their place; only the
+        // large-text fallback and the two-line label need to be restored after the group's
+        // own single-line setup.
+        for (int i = 0; i < modeItems.length; i++) {
+            modeItems[i].setSingleLine(false);
+            modeItems[i].setMaxLines(2);
+            modeItems[i].setEllipsize(null);
+            modeItems[i].setAllCaps(false);
+        }
 
         // The preview is one summary node; its sample text is not read out line by line.
         previewCard.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         previewCard.setFocusable(true);
-        ((View) previewLabel.getParent()).setImportantForAccessibility(
-                View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        for (MaterialButton pick : pickButtons) pick.setImportantForAccessibility(
-                View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        previewWatermark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        previewFooter.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        sampleTitle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        sampleBody.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        previewLabel.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        previewNote.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         for (StatusRow row : rows) {
             row.text.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             row.card.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         }
         exportStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        findViewById(R.id.exportPrivacyRow).setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
 
-        // The three cards are one single-choice list: each announces its position, the way
-        // a RadioGroup would (the radio role itself comes from ChoiceItem).
-        shareGroup.setAccessibilityDelegate(new View.AccessibilityDelegate() {
-            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
-                super.onInitializeAccessibilityNodeInfo(host, info);
-                info.setCollectionInfo(AccessibilityNodeInfo.CollectionInfo.obtain(modeItems.length, 1, false,
-                        AccessibilityNodeInfo.CollectionInfo.SELECTION_MODE_SINGLE));
-            }
-        });
-        for (int i = 0; i < modeItems.length; i++) {
-            final int row = i;
-            ChoiceItem item = modeItems[i];
-            item.setCheckable(true);
-            item.setClickable(true);
-            item.setFocusable(true);
-            item.setAccessibilityDelegate(new View.AccessibilityDelegate() {
-                @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
-                    super.onInitializeAccessibilityNodeInfo(host, info);
-                    info.setCollectionItemInfo(AccessibilityNodeInfo.CollectionItemInfo.obtain(
-                            row, 1, 0, 1, false, mode == row));
-                }
-            });
-        }
-        content.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            int width = Math.min(((ViewGroup) content.getParent()).getWidth(),
-                    ui.dimen(R.dimen.content_max_width));
+        scroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int width = Math.min(v.getWidth(), ui.dimen(R.dimen.content_max_width));
             if (width > 0 && content.getLayoutParams().width != width) {
                 content.getLayoutParams().width = width;
                 content.requestLayout();
@@ -383,25 +415,37 @@ public final class ConfigActivity extends Activity {
         });
     }
 
-    /** Gives each visible item of a segmented list its first / middle / last shape. */
-    private static void segments(LinearLayout group) {
-        int count = 0;
-        for (int i = 0; i < group.getChildCount(); i++) {
-            if (group.getChildAt(i).getVisibility() != View.GONE) count++;
+    /** Large text on a narrow screen stacks the three choices instead of squeezing them. */
+    private void adaptToggleLayout() {
+        float fontScale = getResources().getConfiguration().fontScale;
+        int width = getResources().getDisplayMetrics().widthPixels;
+        float widthDp = width / getResources().getDisplayMetrics().density;
+        boolean stacked = modeGroup.getOrientation() == LinearLayout.VERTICAL;
+        boolean wantStacked = fontScale >= 1.5f && widthDp < 420f;
+        if (stacked == wantStacked) return;
+        modeGroup.setOrientation(wantStacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        for (int i = 0; i < modeItems.length; i++) {
+            LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) modeItems[i].getLayoutParams();
+            params.width = wantStacked ? ViewGroup.LayoutParams.MATCH_PARENT : 0;
+            params.weight = wantStacked ? 0 : 1;
+            params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            if (wantStacked && i > 0) params.topMargin = ui.dimen(R.dimen.space_xxs);
+            else params.topMargin = 0;
+            modeItems[i].setLayoutParams(params);
         }
-        int position = 0;
-        for (int i = 0; i < group.getChildCount(); i++) {
-            View child = group.getChildAt(i);
-            if (child.getVisibility() == View.GONE) continue;
-            ((ListItemLayout) child).updateAppearance(position++, count);
-        }
+    }
+
+    /** The manifest's last values, shown before the first paint so the layout never jumps. */
+    private void manifestText() {
+        adaptToggleLayout();
     }
 
     private void choose(int choice) {
         if (mode == choice) return;
+        ui.haptic(modeGroup);
         mode = choice;
-        animate();
-        render();
+        ui.animate(shareCard);
+        render(true);
         save();
     }
 
@@ -415,19 +459,24 @@ public final class ConfigActivity extends Activity {
     // ---------------------------------------------------------------- rendering
 
     /** The preview mirrors exactly what {@link Main} does to the real footer row. */
-    private void render() {
+    private void render(boolean animated) {
         boolean custom = mode == MODE_CUSTOM;
         boolean written = custom && !draft().isEmpty();
-        previewFooter.setVisibility(mode == MODE_HIDDEN ? View.GONE : View.VISIBLE);
+        int footerVisibility = mode == MODE_HIDDEN ? View.GONE : View.VISIBLE;
+        if (previewFooter.getVisibility() != footerVisibility) {
+            if (!animated) previewFooter.setVisibility(footerVisibility); else previewFooter.setVisibility(footerVisibility);
+        }
         previewDivider.setVisibility(written ? View.VISIBLE : View.INVISIBLE);
         previewWatermark.setVisibility(written ? View.VISIBLE : View.INVISIBLE);
         previewWatermark.setText(written ? draft() : getString(sampleBrand()));
 
-        for (int i = 0; i < modeItems.length; i++) modeItems[i].setChecked(mode == i);
-        if ((inputItem.getVisibility() == View.VISIBLE) != custom) {
+        if (modeGroup.getCheckedButtonId() != modeItems[mode].getId()) {
+            modeGroup.check(modeItems[mode].getId());
+        }
+        boolean showingInput = inputItem.getVisibility() == View.VISIBLE;
+        if (showingInput != custom) {
             inputItem.setVisibility(custom ? View.VISIBLE : View.GONE);
-            segments(shareGroup);
-            ((ListItemLayout) inputItem).updateAppearance(0, 1);
+            adaptToggleLayout();
         }
         // An empty custom line is a supported blank footer, not a validation error.
         inputLayout.setHelperText(written ? null : getString(R.string.mode_custom_empty));
@@ -447,13 +496,48 @@ public final class ConfigActivity extends Activity {
 
     private void renderStatus() {
         boolean any = false;
-        for (StatusRow row : rows) any |= row.installed;
+        int good = 0, installed = 0, attention = 0;
+        boolean checking = false;
         for (StatusRow row : rows) {
-            // With neither app installed the first row stays, to say so.
-            row.item.setVisibility(row.installed || (!any && row == rows[0]) ? View.VISIBLE : View.GONE);
-            row.render();
+            any |= row.installed;
+            if (row.installed) {
+                installed++;
+                if (row.status == STATUS_ACTIVE || row.status == STATUS_IDLE) good++;
+                else if (row.status == STATUS_CHECKING) checking = true;
+                else attention++;
+            }
+            row.item.setVisibility(row.installed ? View.VISIBLE : View.GONE);
+            if (row.installed) row.render();
         }
-        segments(statusGroup);
+        statusGroup.setVisibility(any ? View.VISIBLE : View.GONE);
+        statusEmpty.setVisibility(any ? View.GONE : View.VISIBLE);
+        exportBlock.setVisibility(any ? View.VISIBLE : View.GONE);
+        if (!any) {
+            statusEmpty.setBackground(ui.shape(ui.errorContainer, R.style.Shape_Sujian_Notice));
+            statusEmpty.setTextColor(ui.onErrorContainer);
+            statusEmpty.setPadding(ui.dimen(R.dimen.space_md), ui.dimen(R.dimen.space_md),
+                    ui.dimen(R.dimen.space_md), ui.dimen(R.dimen.space_md));
+            statusEmpty.setText(R.string.status_missing);
+            statusSummary.setText(R.string.status_summary_none);
+            styleSummary(ui.errorContainer, ui.onErrorContainer);
+            return;
+        }
+        if (attention > 0) {
+            statusSummary.setText(getString(R.string.status_summary_attention, attention, installed));
+            styleSummary(ui.errorContainer, ui.onErrorContainer);
+        } else if (checking && good == 0) {
+            statusSummary.setText(R.string.status_summary_checking);
+            styleSummary(ui.primaryContainer, ui.onPrimaryContainer);
+        } else {
+            statusSummary.setText(getString(R.string.status_summary_good, good, installed));
+            styleSummary(ui.primaryContainer, ui.onPrimaryContainer);
+        }
+    }
+
+    private void styleSummary(int fill, int ink) {
+        statusSummary.setBackground(ui.shape(fill, R.style.Shape_Sujian_Pill));
+        statusSummary.setTextColor(ink);
+        statusSummary.setClipToOutline(true);
     }
 
     private void renderExport() {
@@ -518,7 +602,6 @@ public final class ConfigActivity extends Activity {
                 ? ui.shape(ui.errorContainer, R.style.Shape_Sujian_Notice) : null);
         int padding = exportJob.failed ? ui.dimen(R.dimen.space_md) : 0;
         exportStatus.setPadding(padding, padding, padding, padding);
-        exportStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     }
 
     private void renderSelection() {
@@ -616,27 +699,38 @@ public final class ConfigActivity extends Activity {
         }
     }
 
-    /** Hands the saved settings to each app's process; a changed answer updates the status quietly. */
+    /** When the framework cannot carry preferences, hand them to each running app through its bridge. */
     private void push() {
+        if (Remote.bound()) return;
         final Context context = getApplicationContext();
         for (final StatusRow row : rows) {
             if (!row.installed) continue;
-            BRIDGE.execute(() -> {
+            PROBE.execute(() -> {
                 final int result = NotesBridge.resolve(context, row.app);
                 main.post(() -> {
                     if (row.checking || isFinishing() || isDestroyed() || row.status == result) return;
                     row.status = result;
-                    animate();
+                    cacheStatus(row.app, result);
+                    ui.animate(statusGroup);
                     renderStatus();
                 });
             });
         }
     }
 
-    /** Nothing off-screen needs to animate, and a transition cut short by a stop would
-     *  leave the scene root's layout suppressed. */
-    private void animate() {
-        if (resumed) ui.animate(content);
+    private void clearWithUndo() {
+        final String before = watermarkInput.getText().toString();
+        if (before.isEmpty()) return;
+        watermarkInput.setText("");
+        flush();
+        Snackbar.make(findViewById(R.id.content), getString(R.string.watermark_cleared),
+                Snackbar.LENGTH_LONG)
+                .setAction(R.string.undo, v -> {
+                    watermarkInput.setText(before);
+                    watermarkInput.setSelection(watermarkInput.length());
+                    flush();
+                })
+                .show();
     }
 
     private void hideKeyboard() {
@@ -659,7 +753,7 @@ public final class ConfigActivity extends Activity {
         super.onRestart();
         for (StatusRow row : rows) {
             if (row.installed && row.status != STATUS_ACTIVE && row.status != STATUS_IDLE) {
-                checkModule();
+                checkModule(false);
                 return;
             }
         }
@@ -709,16 +803,23 @@ public final class ConfigActivity extends Activity {
 
     // ------------------------------------------------------------ module status
 
+    private static String statusKey(NotesApp app) { return ConfigContract.KEY_STATUS_PREFIX + app.pkg; }
+
+    private void cacheStatus(NotesApp app, int status) {
+        if (status >= STATUS_ACTIVE && status <= STATUS_SCOPE) {
+            prefs.edit().putInt(statusKey(app), status).apply();
+        }
+    }
+
     /**
-     * One notes app's row: asks the injected code, inside that app's process, to identify
-     * itself, and hands it the settings on the way. A missing answer means the module is
-     * installed but not actually hooking anything.
+     * One notes app's tile: asks the framework (or the hook when no binder exists) what
+     * state the app is in. The last answer is painted first, so opening the screen never
+     * flashes a loading state for something already known.
      */
     private final class StatusRow {
         final NotesApp app;
         final View item;
-        final ListItemCardView card;
-        final LinearLayout text;
+        final LinearLayout card, text;
         final LoadingIndicator loading;
         final ImageView icon, action;
         final TextView title, detail;
@@ -737,28 +838,27 @@ public final class ConfigActivity extends Activity {
             title = item.findViewById(R.id.statusTitle);
             detail = item.findViewById(R.id.statusDetail);
             installed = NotesBridge.installed(ConfigActivity.this, app);
-            if (!installed) status = STATUS_MISSING;
+            if (!installed) {
+                status = STATUS_MISSING;
+            } else {
+                int cached = prefs.getInt(statusKey(app), -1);
+                status = cached >= STATUS_ACTIVE && cached <= STATUS_SCOPE ? cached : STATUS_CHECKING;
+            }
         }
 
         String name() {
             return getString(app == NotesApp.PAPER ? R.string.app_paper : R.string.app_notes);
         }
 
-        /**
-         * A module that works needs no container: a glyph and a line of text, level with
-         * everything else on the page. Only a module that is not working gets a filled
-         * surface and a second line saying what to do about it.
-         */
         void render() {
             boolean checkingNow = status == STATUS_CHECKING;
             boolean good = status == STATUS_ACTIVE || status == STATUS_IDLE;
-            boolean quiet = checkingNow || good;
-            // Worth a look but not broken: an old build waiting for a restart, a scope to add.
             boolean stale = status == STATUS_STALE || status == STATUS_SCOPE;
-            int surface = quiet ? ui.card : stale ? ui.tertiaryContainer : ui.errorContainer;
-            int onSurface = quiet ? ui.ink : stale ? ui.onTertiaryContainer : ui.onErrorContainer;
-            int onSurfaceVariant = quiet ? ui.muted : onSurface;
-            card.setCardBackgroundColor(surface);
+            int surface = checkingNow || good ? ui.card : stale ? ui.tertiaryContainer : ui.errorContainer;
+            int onSurface = checkingNow || good ? ui.ink : stale ? ui.onTertiaryContainer : ui.onErrorContainer;
+            int onSurfaceVariant = checkingNow || good ? ui.muted : onSurface;
+            card.setBackground(ui.ring(surface, R.style.Shape_Sujian_Tile));
+            card.setClipToOutline(true);
             title.setTextColor(onSurface);
             detail.setTextColor(onSurfaceVariant);
             action.setImageTintList(ColorStateList.valueOf(onSurfaceVariant));
@@ -767,57 +867,72 @@ public final class ConfigActivity extends Activity {
             icon.setVisibility(checkingNow ? View.GONE : View.VISIBLE);
             action.setVisibility(checkingNow ? View.INVISIBLE : View.VISIBLE);
             if (!checkingNow) {
-                boolean active = good;
-                icon.setBackground(ui.badge(active ? MaterialShapes.COOKIE_9 : MaterialShapes.SUNNY,
-                        active ? ui.primaryContainer : stale ? ui.tertiary : ui.error));
-                icon.setImageResource(active ? R.drawable.ic_status_active
+                icon.setBackground(ui.badge(good ? MaterialShapes.COOKIE_9 : MaterialShapes.SUNNY,
+                        good ? ui.primaryContainer : stale ? ui.tertiary : ui.error));
+                icon.setImageResource(good ? R.drawable.ic_status_active
                         : status == STATUS_STALE ? R.drawable.ic_refresh : R.drawable.ic_status_alert);
                 icon.setImageTintList(ColorStateList.valueOf(
-                        active ? ui.onPrimaryContainer : stale ? ui.onTertiary : ui.onError));
+                        good ? ui.onPrimaryContainer : stale ? ui.onTertiary : ui.onError));
             }
 
             String name = name();
-            title.setText(checkingNow ? getString(R.string.status_checking, name)
+            title.setText(name);
+            detail.setText(checkingNow ? getString(R.string.status_short_checking)
+                    : status == STATUS_ACTIVE ? getString(R.string.status_short_active, versionName())
+                    : status == STATUS_IDLE ? getString(R.string.status_short_idle)
+                    : status == STATUS_SCOPE ? getString(R.string.status_short_scope)
+                    : status == STATUS_STALE ? getString(R.string.status_short_stale)
+                    : status == STATUS_MISSING ? getString(R.string.status_short_inactive)
+                    : getString(R.string.status_short_inactive));
+
+            String fullTitle = checkingNow ? getString(R.string.status_checking, name)
                     : status == STATUS_ACTIVE ? getString(R.string.status_active, name)
                     : status == STATUS_IDLE ? getString(R.string.status_idle, name)
                     : status == STATUS_SCOPE ? getString(R.string.status_scope, name)
-                    : stale ? getString(R.string.status_stale, name)
+                    : status == STATUS_STALE ? getString(R.string.status_stale, name)
                     : status == STATUS_MISSING ? getString(R.string.status_missing)
-                    : getString(R.string.status_inactive, name));
-            detail.setText(checkingNow ? getString(R.string.status_checking_detail, name)
+                    : getString(R.string.status_inactive, name);
+            String fullDetail = checkingNow ? getString(R.string.status_checking_detail, name)
                     : status == STATUS_ACTIVE ? getString(R.string.status_active_detail, name, versionName())
                     : status == STATUS_IDLE ? getString(R.string.status_idle_detail, name)
                     : status == STATUS_SCOPE ? getString(R.string.status_scope_detail)
-                    : stale ? getString(R.string.status_stale_detail, name)
+                    : status == STATUS_STALE ? getString(R.string.status_stale_detail, name)
                     : status == STATUS_MISSING ? getString(R.string.status_missing_detail)
-                    : getString(R.string.status_inactive_detail, name));
+                    : getString(R.string.status_inactive_detail, name);
             card.setEnabled(!checkingNow && installed);
-            card.setContentDescription(title.getText() + "。" + detail.getText()
+            card.setContentDescription(fullTitle + "。" + fullDetail
                     + (checkingNow || !installed || status == STATUS_SCOPE ? ""
                             : "。" + getString(R.string.status_recheck)));
         }
     }
 
-    private void checkModule() {
+    private void checkModule(boolean showProgress) {
         for (StatusRow row : rows) {
-            if (row.installed) check(row);
+            if (row.installed) check(row, showProgress);
         }
     }
 
-    private void check(final StatusRow row) {
+    private void check(final StatusRow row, final boolean showProgress) {
         if (row.checking || !row.installed) return;
         row.checking = true;
-        row.status = STATUS_CHECKING;
-        renderStatus();
+        if (showProgress || row.status == STATUS_CHECKING) {
+            row.status = STATUS_CHECKING;
+            renderStatus();
+        }
         final Context context = getApplicationContext();
-        BRIDGE.execute(() -> {
+        PROBE.execute(() -> {
             final int result = NotesBridge.resolve(context, row.app);
             main.post(() -> {
+                boolean wasChecking = row.status == STATUS_CHECKING;
                 row.checking = false;
                 if (isFinishing() || isDestroyed()) return;
+                boolean changed = row.status != result;
                 row.status = result;
-                animate();
-                renderStatus();
+                cacheStatus(row.app, result);
+                if (changed || wasChecking || showProgress) {
+                    if (changed) ui.animate(statusGroup);
+                    renderStatus();
+                }
             });
         });
     }
@@ -826,7 +941,7 @@ public final class ConfigActivity extends Activity {
     private void requestScope(final StatusRow row) {
         BRIDGE.execute(() -> Remote.requestScope(java.util.Collections.singletonList(row.app.pkg),
                 () -> main.post(() -> {
-                    if (!isFinishing() && !isDestroyed()) check(row);
+                    if (!isFinishing() && !isDestroyed()) check(row, true);
                 })));
     }
 
@@ -837,10 +952,15 @@ public final class ConfigActivity extends Activity {
         Updater.State before = update;
         update = state;
         if (state.phase != Updater.INSTALLING) confirmShown = null;
-        // Progress ticks only move the bar; the layout moves when the situation changes.
-        if (before.phase != state.phase || before.newer != state.newer || before.checking != state.checking
-                || !before.failure.equals(state.failure) || !before.note.equals(state.note)) {
-            animate();
+        boolean cardBefore = updateItem.getVisibility() == View.VISIBLE;
+        boolean cardAfter = state.release != null && (state.newer || state.phase != Updater.IDLE);
+        // Begin the transition before the layout changes so it has a start state to move from.
+        if (cardBefore != cardAfter) {
+            // The banner appearing or leaving moves the page once; everything else stays put.
+            ui.animate(content);
+        } else if (before.phase != state.phase || !before.failure.equals(state.failure)
+                || !before.note.equals(state.note)) {
+            ui.animate(updateGroup);
         }
         renderUpdate();
         showConfirm();
@@ -859,8 +979,8 @@ public final class ConfigActivity extends Activity {
         String just = updater.takeJust();
         if (just.isEmpty()) return;
         UpdateJob.clear(this);
-        scroll.post(() -> Snackbar.make(findViewById(R.id.root), getString(R.string.update_done, just),
-                Snackbar.LENGTH_LONG).show());
+        Snackbar.make(findViewById(R.id.content), getString(R.string.update_done, just),
+                Snackbar.LENGTH_LONG).show();
     }
 
     /** The one button does whatever the update needs next. */
@@ -895,7 +1015,8 @@ public final class ConfigActivity extends Activity {
     private void askNotifications() {
         if (Build.VERSION.SDK_INT < 33 || !resumed || !updater.askNotifications()) return;
         updater.markAsked();
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 1);
         }
     }
@@ -913,7 +1034,7 @@ public final class ConfigActivity extends Activity {
         renderVersion(state);
         boolean on = updater.auto();
         autoSwitch.setChecked(on);
-        autoCard.setOn(on);
+        autoCard.invalidate();
         autoDetail.setText(!on ? R.string.auto_off : notifying() ? R.string.auto_on : R.string.auto_on_silent);
         autoCard.setContentDescription(getString(R.string.auto_title) + "。" + autoDetail.getText());
     }
@@ -1034,8 +1155,9 @@ public final class ConfigActivity extends Activity {
         CharSequence body = notes(release.body());
         notes.setText(body.length() == 0 ? getString(R.string.sheet_empty) : body);
         notes.setMovementMethod(LinkMovementMethod.getInstance());
+        final String page = release.page == null || release.page.isEmpty() ? MARKET_PAGE : release.page;
         view.findViewById(R.id.sheetPage).setOnClickListener(v -> {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(MARKET_PAGE))); }
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(page))); }
             catch (RuntimeException noBrowser) { /* Nothing to open it with. */ }
         });
         View go = view.findViewById(R.id.sheetUpdate);
@@ -1132,7 +1254,7 @@ public final class ConfigActivity extends Activity {
         exportJob.message = backup
                 ? getString(R.string.backup_running, appName(app))
                 : getString(R.string.export_working, appName(app));
-        animate();
+        ui.animate(exportItem);
         renderExport();
         final ExportJob job = exportJob;
         final NotesApp target = app;
@@ -1144,7 +1266,7 @@ public final class ConfigActivity extends Activity {
                 job.cancelling = false;
                 ConfigActivity activity = job.activity.get();
                 if (activity != null && !activity.isFinishing()) {
-                    activity.animate();
+                    activity.ui.animate(activity.exportItem);
                     activity.renderExport();
                 }
             });
@@ -1169,6 +1291,9 @@ public final class ConfigActivity extends Activity {
     }
 
     private void pollProgress(ExportJob job, NotesApp target) {
+        int lastIndex = -1, lastTotal = -1;
+        String lastTitle = null;
+        boolean lastCancelling = false;
         while (job.running) {
             try {
                 Cursor cursor = getContentResolver().query(target.progressUri(),
@@ -1181,12 +1306,22 @@ public final class ConfigActivity extends Activity {
                             int total = cursor.getColumnIndex(ConfigContract.PROGRESS_TOTAL);
                             int title = cursor.getColumnIndex(ConfigContract.PROGRESS_TITLE);
                             if (running >= 0 && cursor.getInt(running) != 0) {
-                                job.progressIndex = index >= 0 ? cursor.getInt(index) : 0;
-                                job.progressTotal = total >= 0 ? cursor.getInt(total) : 0;
-                                String value = title >= 0 && !cursor.isNull(title)
+                                int nextIndex = index >= 0 ? cursor.getInt(index) : 0;
+                                int nextTotal = total >= 0 ? cursor.getInt(total) : 0;
+                                String nextTitle = title >= 0 && !cursor.isNull(title)
                                         ? cursor.getString(title) : "";
-                                job.progressTitle = value == null ? "" : value;
-                                main.post(() -> applyProgress(job));
+                                if (nextTitle == null) nextTitle = "";
+                                if (nextIndex != lastIndex || nextTotal != lastTotal
+                                        || !nextTitle.equals(lastTitle) || job.cancelling != lastCancelling) {
+                                    lastIndex = nextIndex;
+                                    lastTotal = nextTotal;
+                                    lastTitle = nextTitle;
+                                    lastCancelling = job.cancelling;
+                                    job.progressIndex = nextIndex;
+                                    job.progressTotal = nextTotal;
+                                    job.progressTitle = nextTitle;
+                                    main.post(() -> applyProgress(job));
+                                }
                             }
                         }
                     } finally {
@@ -1197,7 +1332,7 @@ public final class ConfigActivity extends Activity {
                 // Waiting for the app to answer; try again shortly.
             }
             try {
-                Thread.sleep(280L);
+                Thread.sleep(160L);
             } catch (InterruptedException done) {
                 return;
             }
@@ -1258,6 +1393,6 @@ public final class ConfigActivity extends Activity {
     }
 
     private void heading(TextView view) {
-        if (android.os.Build.VERSION.SDK_INT >= 28) view.setAccessibilityHeading(true);
+        if (Build.VERSION.SDK_INT >= 28) view.setAccessibilityHeading(true);
     }
 }

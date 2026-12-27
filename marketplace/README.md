@@ -12,6 +12,8 @@ ColorOS 便签与笔记模块：去水印、自定义水印与导出。
 
 在「素笺」里导出全部或所选范围的笔记、便签为 ZIP，保存到系统「下载」目录；笔记按笔记库、便签按分类，每条导出文本、HTML 与附件，加密内容不导出。导出过程显示进度并可取消；也可在导出卡片下方备份应用数据（数据库、附件与设置）。
 
+自动更新优先走国内镜像，失败回退 LSPosed 模块仓库与 GitHub，下载支持断点续传与签名、SHA-256 校验。
+
 ## 限制 / 风险
 
 分享页只接管已识别的 NearMe、ColorOS 与 OPlus 路径，无法可靠识别时不修改应用。「笔记」里灵感洞察、AI 对话、网页概览等功能的分享图另有水印，不在处理范围。应用数据备份不含自动恢复，恢复需要 root，步骤写在压缩包的 `备份说明.txt` 里。
@@ -19,3 +21,5 @@ ColorOS 便签与笔记模块：去水印、自定义水印与导出。
 ## 链接
 
 - [源码](https://github.com/araea/note-watermark)
+- [设计系统](https://github.com/araea/note-watermark/blob/main/docs/DESIGN.md)
+- [性能实测](https://github.com/araea/note-watermark/blob/main/docs/performance.md)

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -21,37 +22,35 @@
         style="@style/Text.Sujian.Body"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/space_sm"
+        android:layout_marginTop="@dimen/space_xs"
         android:paddingLeft="@dimen/space_xl"
         android:paddingRight="@dimen/space_xl"
         android:text="@string/backup_body" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/backupPaper"
-        style="@style/Widget.Sujian.Export"
+        style="@style/Widget.Sujian.Button"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginLeft="@dimen/space_xl"
         android:layout_marginTop="@dimen/space_lg"
         android:layout_marginRight="@dimen/space_xl"
         android:text="@string/backup_action_paper"
-        app:icon="@drawable/ic_backup"
-        xmlns:app="http://schemas.android.com/apk/res-auto" />
+        app:icon="@drawable/ic_backup" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/backupNotes"
-        style="@style/Widget.Sujian.Export.Tonal"
+        style="@style/Widget.Sujian.Button.Tonal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginLeft="@dimen/space_xl"
-        android:layout_marginTop="@dimen/space_sm"
+        android:layout_marginTop="@dimen/space_xs"
         android:layout_marginRight="@dimen/space_xl"
         android:text="@string/backup_action_notes"
-        app:icon="@drawable/ic_backup"
-        xmlns:app="http://schemas.android.com/apk/res-auto" />
+        app:icon="@drawable/ic_backup" />
 
     <TextView
-        style="@style/Text.Sujian.Caption"
+        style="@style/Text.Sujian.Meta"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/space_md"

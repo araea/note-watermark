@@ -22,6 +22,8 @@
         <item name="colorSurfaceContainer">@color/surface_container</item>
         <item name="colorSurfaceContainerHigh">@color/surface_container_high</item>
         <item name="colorSurfaceContainerHighest">@color/surface_container_highest</item>
+        <item name="colorSurfaceInverse">@color/surface_inverse</item>
+        <item name="colorOnSurfaceInverse">@color/on_surface_inverse</item>
         <item name="colorOutline">@color/outline</item>
         <item name="colorOutlineVariant">@color/outline_variant</item>
         <item name="colorError">@color/error</item>
@@ -30,19 +32,29 @@
         <item name="colorOnErrorContainer">@color/on_error_container</item>
         <item name="android:windowBackground">?attr/colorSurfaceContainer</item>
         <item name="android:colorBackground">?attr/colorSurfaceContainer</item>
+        <item name="android:windowNoTitle">true</item>
     </style>
 
     <!--
-        Shapes come from the M3 corner scale only. List items take their first / middle /
-        last / selected shapes from MDC's segmented list; the ones below are what the
-        screen draws itself.
+        Shapes come from the M3 corner scale. A page card is Large (16dp) inside the
+        20dp gutter; the paper preview is Large (16dp); notifications and inputs use
+        Medium (12dp) / Large. The connected toggle group carries its own M3E shape
+        state list from the library.
     -->
+    <style name="Shape.Sujian.Card" parent="ShapeAppearance.M3.Sys.Shape.Corner.LargeIncreased" />
+    <style name="Shape.Sujian.Tile" parent="ShapeAppearance.M3.Sys.Shape.Corner.Large" />
     <style name="Shape.Sujian.Paper" parent="ShapeAppearance.M3.Sys.Shape.Corner.Large" />
     <style name="Shape.Sujian.Notice" parent="ShapeAppearance.M3.Sys.Shape.Corner.Medium" />
+    <style name="Shape.Sujian.Mark" parent="ShapeAppearance.M3.Sys.Shape.Corner.Medium" />
+    <style name="Shape.Sujian.Pill" parent="ShapeAppearance.M3.Sys.Shape.Corner.Full" />
 
     <!-- Typography: M3E type roles, nothing in between. -->
     <style name="Text.Sujian" parent="">
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+    </style>
+    <style name="Text.Sujian.Brand">
+        <item name="android:textAppearance">?attr/textAppearanceTitleLargeEmphasized</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
     </style>
     <!-- Section headers in the Android settings idiom: small, emphasised, primary. -->
     <style name="Text.Sujian.Section">
@@ -61,39 +73,20 @@
         <item name="android:textAppearance">?attr/textAppearanceBodySmall</item>
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
     </style>
+    <style name="Text.Sujian.Meta">
+        <item name="android:textAppearance">?attr/textAppearanceLabelSmall</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+    </style>
+    <style name="Text.Sujian.Notes" parent="Text.Sujian.Body">
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:lineSpacingMultiplier">1.25</item>
+    </style>
 
-    <!-- Segmented list: official MDC list item parts, one surface for every item. -->
-    <style name="Widget.Sujian.Segment" parent="Widget.Material3.ListItemCardView.Segmented">
-        <item name="cardBackgroundColor">@color/segment_container</item>
-        <item name="android:minHeight">@dimen/touch_target</item>
-    </style>
-    <style name="Widget.Sujian.Segment.Choice">
-        <item name="contentPaddingTop">@dimen/space_md</item>
-        <item name="contentPaddingBottom">@dimen/space_md</item>
-    </style>
-    <style name="Widget.Sujian.SegmentRow" parent="">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:baselineAligned">false</item>
-        <item name="android:duplicateParentState">true</item>
-        <item name="android:gravity">center_vertical</item>
-        <item name="android:minHeight">@dimen/touch_target</item>
-        <item name="android:orientation">horizontal</item>
-    </style>
     <style name="Widget.Sujian.Label" parent="Widget.Material3.TextView.ListItem.LabelText">
         <item name="android:duplicateParentState">true</item>
     </style>
     <style name="Widget.Sujian.Supporting" parent="Widget.Material3.TextView.ListItem.SupportingText">
         <item name="android:duplicateParentState">true</item>
-    </style>
-    <style name="Widget.Sujian.Overline" parent="Widget.Material3.TextView.ListItem.Overline">
-        <item name="android:duplicateParentState">true</item>
-    </style>
-    <style name="Widget.Sujian.Radio" parent="Widget.Material3.RadioButton.ListItem">
-        <item name="android:duplicateParentState">true</item>
-        <item name="android:importantForAccessibility">no</item>
-        <item name="android:minWidth">0dp</item>
-        <item name="android:minHeight">0dp</item>
     </style>
 
     <!-- Components inherit the expressive defaults and only state what is specific. -->
@@ -102,38 +95,83 @@
         <item name="containerWidth">@dimen/list_leading</item>
         <item name="containerHeight">@dimen/list_leading</item>
     </style>
-    <style name="Widget.Sujian.Export" parent="Widget.Material3Expressive.Button">
-        <item name="materialSizeOverlay">@style/SizeOverlay.Material3Expressive.Button.Medium</item>
-        <item name="android:minHeight">@dimen/touch_target</item>
-        <item name="android:singleLine">false</item>
-    </style>
 
-    <style name="Widget.Sujian.Export.Tonal" parent="Widget.Material3Expressive.Button.TonalButton">
-        <item name="materialSizeOverlay">@style/SizeOverlay.Material3Expressive.Button.Medium</item>
-        <item name="android:minHeight">@dimen/touch_target</item>
-        <item name="android:singleLine">false</item>
-    </style>
-
-    <style name="Widget.Sujian.Export.Select" parent="Widget.Material3Expressive.Button.TonalButton">
-        <item name="materialSizeOverlay">@style/SizeOverlay.Material3Expressive.Button.Medium</item>
+    <style name="Widget.Sujian.Button" parent="Widget.Material3Expressive.Button">
+        <item name="materialSizeOverlay">@style/SizeOverlay.Material3Expressive.Button.Small</item>
         <item name="android:minHeight">@dimen/touch_target</item>
         <item name="android:minWidth">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
         <item name="android:paddingLeft">@dimen/space_md</item>
         <item name="android:paddingRight">@dimen/space_md</item>
+        <item name="android:paddingTop">@dimen/space_xs</item>
+        <item name="android:paddingBottom">@dimen/space_xs</item>
         <item name="android:singleLine">false</item>
+        <item name="android:maxLines">2</item>
+    </style>
+    <style name="Widget.Sujian.Button.Tonal" parent="Widget.Material3Expressive.Button.TonalButton">
+        <item name="materialSizeOverlay">@style/SizeOverlay.Material3Expressive.Button.Small</item>
+        <item name="android:minHeight">@dimen/touch_target</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingLeft">@dimen/space_md</item>
+        <item name="android:paddingRight">@dimen/space_md</item>
+        <item name="android:paddingTop">@dimen/space_xs</item>
+        <item name="android:paddingBottom">@dimen/space_xs</item>
+        <item name="android:singleLine">false</item>
+        <item name="android:maxLines">2</item>
+    </style>
+    <style name="Widget.Sujian.Button.Text" parent="Widget.Material3Expressive.Button.TextButton">
+        <item name="android:minHeight">@dimen/touch_target</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingLeft">@dimen/space_md</item>
+        <item name="android:paddingRight">@dimen/space_md</item>
+        <item name="android:paddingTop">@dimen/space_xs</item>
+        <item name="android:paddingBottom">@dimen/space_xs</item>
+        <item name="android:singleLine">false</item>
+        <item name="android:maxLines">2</item>
+    </style>
+    <style name="Widget.Sujian.Select" parent="Widget.Material3Expressive.Button.TonalButton">
+        <item name="materialSizeOverlay">@style/SizeOverlay.Material3Expressive.Button.Small</item>
+        <item name="android:minHeight">@dimen/touch_target</item>
+        <item name="android:minWidth">64dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingLeft">@dimen/space_sm</item>
+        <item name="android:paddingRight">@dimen/space_sm</item>
+        <item name="android:singleLine">false</item>
+        <item name="android:maxLines">2</item>
+        <item name="iconPadding">@dimen/space_xs</item>
+        <item name="iconSize">18dp</item>
     </style>
 
-    <!-- The update card's two actions; small, so they sit on one line at the card's end. -->
-    <style name="Widget.Sujian.Update" parent="Widget.Material3Expressive.Button">
+    <!-- M3E connected toggle group: checked item fills with inverse surface and rounds off. -->
+    <style name="Widget.Sujian.ToggleButton" parent="Widget.Material3Expressive.Button.OutlinedButton">
+        <item name="materialSizeOverlay">@style/SizeOverlay.Material3Expressive.Button.Small</item>
         <item name="android:minHeight">@dimen/touch_target</item>
-    </style>
-    <style name="Widget.Sujian.Update.Text" parent="Widget.Material3Expressive.Button.TextButton">
-        <item name="android:minHeight">@dimen/touch_target</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingLeft">@dimen/space_xs</item>
+        <item name="android:paddingRight">@dimen/space_xs</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+        <item name="android:singleLine">false</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:gravity">center</item>
+        <item name="android:letterSpacing">0</item>
     </style>
 
-    <!-- The release notes sheet. -->
-    <style name="Text.Sujian.Notes" parent="Text.Sujian.Body">
-        <item name="android:textColor">?attr/colorOnSurface</item>
-        <item name="android:lineSpacingMultiplier">1.2</item>
+    <!-- Rounded outlined input card. -->
+    <style name="Widget.Sujian.Input" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="boxCornerRadiusTopStart">16dp</item>
+        <item name="boxCornerRadiusTopEnd">16dp</item>
+        <item name="boxCornerRadiusBottomStart">16dp</item>
+        <item name="boxCornerRadiusBottomEnd">16dp</item>
+        <item name="boxStrokeColor">?attr/colorOutline</item>
+        <item name="hintTextColor">?attr/colorPrimary</item>
     </style>
 </resources>

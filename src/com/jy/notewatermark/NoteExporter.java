@@ -10,7 +10,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -54,6 +55,8 @@ final class NoteExporter {
     private static final String DIR_UNKNOWN = "其他";
     private static final String UNTITLED = "无标题";
     private static final int TITLE_LIMIT = 30;
+    /** Rows fetched per query: one cursor for many notes instead of one query per note. */
+    private static final int BODY_BATCH = 64;
 
     /** A picture in the note body names its attachment by id: {@code <img src="<id>" …>}. */
     private static final Pattern IMAGE_SOURCE = Pattern.compile("(<img\\b[^>]*?\\bsrc=\")([^\"/:]+)(\")");
@@ -274,6 +277,11 @@ final class NoteExporter {
         }
     }
 
+    /** Body columns of one note; {@code html} already holds whichever rich column was non-empty. */
+    private static final class Body {
+        String text, html;
+    }
+
     private static void readBody(SQLiteDatabase db, Note note) {
         Cursor cursor = null;
         try {
@@ -307,6 +315,51 @@ final class NoteExporter {
         }
     }
 
+    /**
+     * Reads the bodies of a batch of notes with one cursor. A single very large row can
+     * abort the cursor window; rows already read stay in the map and the rest fall back
+     * to {@link #readBody} one at a time.
+     */
+    private static void readBodyBatch(SQLiteDatabase db, List<Note> notes, int from, int to,
+            Map<String, Body> out) {
+        if (from >= to) return;
+        StringBuilder placeholders = new StringBuilder();
+        String[] args = new String[to - from];
+        for (int i = from; i < to; i++) {
+            if (i > from) placeholders.append(',');
+            placeholders.append('?');
+            args[i - from] = notes.get(i).id;
+        }
+        String[] columns = {
+                "SELECT local_id, text, raw_text, html_text FROM " + TABLE_NOTES
+                        + " WHERE local_id IN (" + placeholders + ")",
+                "SELECT local_id, text, raw_text, '' FROM " + TABLE_NOTES
+                        + " WHERE local_id IN (" + placeholders + ")",
+                "SELECT local_id, text, '', '' FROM " + TABLE_NOTES
+                        + " WHERE local_id IN (" + placeholders + ")",
+        };
+        for (String sql : columns) {
+            Cursor cursor = null;
+            try {
+                cursor = db.rawQuery(sql, args);
+                while (cursor.moveToNext()) {
+                    Body body = new Body();
+                    String id = cursor.getString(0);
+                    body.text = ExportKit.emptyIfNull(cursor.getString(1));
+                    String raw = ExportKit.emptyIfNull(cursor.getString(2));
+                    String html = ExportKit.emptyIfNull(cursor.getString(3));
+                    body.html = raw.trim().length() > 0 ? raw : html;
+                    if (id != null) out.put(id, body);
+                }
+                return;
+            } catch (Throwable failedSchemaOrLargeRow) {
+                // Try the wider schema, or let the caller's per-note read handle the rest.
+            } finally {
+                if (cursor != null) cursor.close();
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- writing
 
     private static final class Summary {
@@ -317,13 +370,19 @@ final class NoteExporter {
     private static Summary writeArchive(Context context, SQLiteDatabase db,
             OutputStream out, List<Note> notes, int total) throws Exception {
         Summary summary = new Summary();
-        ZipOutputStream zip = new ZipOutputStream(out, Charset.forName("UTF-8"));
+        ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8);
+        // Text compresses a little larger at level 1 and several times faster; media is stored.
+        zip.setLevel(Deflater.BEST_SPEED);
         try {
             // Keeps a stable 001, 002, … per category and makes names unique.
             Map<String, Integer> counters = new HashMap<String, Integer>();
             Map<String, Integer> perFolder = new LinkedHashMap<String, Integer>();
+            Map<String, Body> bodies = new HashMap<String, Body>();
+            int batchStart = -1;
+            int batchEnd = -1;
 
-            for (Note note : notes) {
+            for (int noteIndex = 0; noteIndex < notes.size(); noteIndex++) {
+                Note note = notes.get(noteIndex);
                 if (note.encrypted) {
                     summary.encrypted++;
                     continue;
@@ -332,10 +391,22 @@ final class NoteExporter {
                     summary.cancelled = true;
                     break;
                 }
+                if (noteIndex < batchStart || noteIndex >= batchEnd) {
+                    bodies.clear();
+                    batchStart = noteIndex;
+                    batchEnd = Math.min(notes.size(), noteIndex + BODY_BATCH);
+                    readBodyBatch(db, notes, batchStart, batchEnd, bodies);
+                }
                 Integer seen = perFolder.get(note.folder);
                 perFolder.put(note.folder, seen == null ? 1 : seen + 1);
 
-                readBody(db, note);
+                Body body = bodies.get(note.id);
+                if (body != null) {
+                    note.text = body.text;
+                    note.html = body.html;
+                } else {
+                    readBody(db, note);
+                }
                 String title = displayTitle(note);
                 ExportProgress.step(summary.exported, total, title);
                 Integer used = counters.get(note.folder);
@@ -344,19 +415,19 @@ final class NoteExporter {
 
                 String name = String.format(Locale.US, "%03d", index) + "_" + fileTitle(note);
                 String base = ExportKit.sanitize(note.folder) + "/" + name;
-                ExportKit.writeEntry(zip, base + ".txt", plainText(note).getBytes("UTF-8"));
+                ExportKit.writeEntry(zip, base + ".txt", plainText(note).getBytes(StandardCharsets.UTF_8));
                 Map<String, String> files = new HashMap<String, String>();
                 summary.attachments += writeAttachments(context, zip, base + "_附件/", note, files);
                 if (note.html.trim().length() > 0) {
-                    String body = linkAttachments(note.html, name + "_附件/", files);
-                    ExportKit.writeEntry(zip, base + ".html", htmlDocument(note, body).getBytes("UTF-8"));
+                    String html = linkAttachments(note.html, name + "_附件/", files);
+                    ExportKit.writeEntry(zip, base + ".html", htmlDocument(note, html).getBytes(StandardCharsets.UTF_8));
                 }
                 summary.exported++;
                 ExportProgress.step(summary.exported, total, title);
             }
 
             ExportKit.writeEntry(zip, "导出说明.txt",
-                    readme(notes.size(), summary, perFolder).getBytes("UTF-8"));
+                    readme(notes.size(), summary, perFolder).getBytes(StandardCharsets.UTF_8));
         } finally {
             zip.finish();
             zip.close();
@@ -382,21 +453,11 @@ final class NoteExporter {
             if (!file.isFile() || file.length() == 0) {
                 continue;
             }
-            InputStream in = new FileInputStream(file);
-            try {
-                String entry = ExportKit.sanitize(file.getName());
-                zip.putNextEntry(new ZipEntry(prefix + entry));
-                String id = attachmentId(file.getName());
-                if (!byId.containsKey(id)) byId.put(id, entry);
-                int read;
-                while ((read = in.read(buffer)) > 0) {
-                    zip.write(buffer, 0, read);
-                }
-                zip.closeEntry();
-                count++;
-            } finally {
-                in.close();
-            }
+            String entry = ExportKit.sanitize(file.getName());
+            ExportKit.copyEntry(zip, prefix + entry, file, buffer);
+            String id = attachmentId(file.getName());
+            if (!byId.containsKey(id)) byId.put(id, entry);
+            count++;
         }
         return count;
     }

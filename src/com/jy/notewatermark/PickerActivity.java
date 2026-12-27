@@ -27,6 +27,7 @@ import com.google.android.material.textfield.TextInputLayout;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -37,15 +38,24 @@ import java.util.Set;
  * Full-screen picker for choosing which notes an export covers. It asks the notes app
  * for its metadata through the same provider bridge the export uses; an empty choice
  * is kept as "every note" so new notes need no re-picking.
+ *
+ * The last list is kept in memory for the process lifetime: reopening the picker paints
+ * it immediately and refreshes quietly. Searching uses {@link PickerIndex}, so a large
+ * notebook filters per keystroke without re-folding titles.
  */
 public final class PickerActivity extends Activity {
     static final String EXTRA_PKG = "package";
+    private static final long CACHE_MS = 5L * 60 * 1000;
+
+    private static String cachePkg;
+    private static List<PickerIndex.Row> cacheRows;
+    private static long cacheAt;
 
     private MaterialStyle ui;
     private NotesApp app;
     private SharedPreferences prefs;
-    private final List<Row> all = new ArrayList<Row>();
-    private final List<Row> shown = new ArrayList<Row>();
+    private PickerIndex index = new PickerIndex(Collections.<PickerIndex.Row>emptyList());
+    private final List<PickerIndex.Row> shown = new ArrayList<PickerIndex.Row>();
     private final Set<String> selected = new HashSet<String>();
     private ListView list;
     private View state;
@@ -56,8 +66,10 @@ public final class PickerActivity extends Activity {
     private TextInputLayout searchLayout;
     private Adapter adapter;
     private boolean loadingData = true;
+    private boolean loaded;
     private boolean failed, wasPaused;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable filterTask = this::filterNow;
     private final Runnable timeout = () -> {
         if (!loadingData || isFinishing() || isDestroyed()) return;
         android.util.Log.w("NoteWatermark", "picker load timed out " + app.pkg);
@@ -66,26 +78,6 @@ public final class PickerActivity extends Activity {
         showState(getString(R.string.pick_failed), false);
         renderCount();
     };
-
-    private static final class Row {
-        final String id, title, folder;
-        final long updated;
-        final boolean encrypted, recycled;
-
-        Row(String id, String title, String folder, long updated, boolean encrypted,
-                boolean recycled) {
-            this.id = id;
-            this.title = title;
-            this.folder = folder;
-            this.updated = updated;
-            this.encrypted = encrypted;
-            this.recycled = recycled;
-        }
-
-        boolean selectable() {
-            return !encrypted;
-        }
-    }
 
     @Override protected void onCreate(Bundle state) {
         DynamicColors.applyToActivityIfAvailable(this);
@@ -135,26 +127,50 @@ public final class PickerActivity extends Activity {
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int c, int a) { }
             public void onTextChanged(CharSequence s, int start, int b, int c) { }
-            public void afterTextChanged(Editable s) { filter(); }
+            public void afterTextChanged(Editable s) {
+                main.removeCallbacks(filterTask);
+                if (s.length() == 0) main.post(filterTask);
+                else main.postDelayed(filterTask, 60L);
+            }
         });
+        com.google.android.material.appbar.MaterialToolbar toolbar = findViewById(R.id.pickToolbar);
+        toolbar.setNavigationIconTint(ui.ink);
     }
 
     private void load() {
         main.removeCallbacks(timeout);
         loadingData = true;
         failed = false;
+        boolean cached = app.pkg.equals(cachePkg) && cacheRows != null
+                && System.currentTimeMillis() - cacheAt < CACHE_MS;
+        if (cached) {
+            // Show the last list at once, then refresh it without a spinner.
+            loadingData = false;
+            index = new PickerIndex(cacheRows);
+            loaded = true;
+            preloadSelection();
+            filterNow();
+            fetch(true);
+            return;
+        }
         shown.clear();
         adapter.notifyDataSetChanged();
         showState(getString(R.string.pick_loading), true);
         renderCount();
         main.postDelayed(timeout, 6000L);
+        fetch(false);
+    }
+
+    /** Reads the list from the notes app; silent refreshes keep the visible cache on failure. */
+    private void fetch(final boolean silent) {
         new Thread(() -> {
-            final List<Row> rows = new ArrayList<Row>();
+            final List<PickerIndex.Row> rows = new ArrayList<PickerIndex.Row>();
             final boolean[] fail = { false };
             try (Cursor cursor = getContentResolver().query(app.listUri(), null, null, null, null)) {
                 if (cursor == null) {
                     fail[0] = true;
                 } else {
+                    SimpleDateFormat date = new SimpleDateFormat("M月d日 HH:mm", Locale.CHINA);
                     while (cursor.moveToNext()) {
                         String id = cursor.getString(0);
                         if (id == null || id.isEmpty()) continue;
@@ -162,9 +178,22 @@ public final class PickerActivity extends Activity {
                         String folder = cursor.getString(2);
                         boolean encrypted = cursor.getInt(4) != 0;
                         boolean recycled = cursor.getInt(5) != 0;
-                        rows.add(new Row(id, title == null || title.trim().isEmpty()
-                                ? ExportKit.UNTITLED : title,
-                                folder == null ? "" : folder, cursor.getLong(3), encrypted, recycled));
+                        long updated = cursor.getLong(3);
+                        String cleanTitle = title == null || title.trim().isEmpty()
+                                ? ExportKit.UNTITLED : title;
+                        String cleanFolder = folder == null ? "" : folder;
+                        StringBuilder meta = new StringBuilder();
+                        if (!cleanFolder.isEmpty()) meta.append(cleanFolder);
+                        if (updated > 0) {
+                            if (meta.length() > 0) meta.append(" · ");
+                            meta.append(date.format(new Date(updated)));
+                        }
+                        if (encrypted) {
+                            if (meta.length() > 0) meta.append(" · ");
+                            meta.append(getString(R.string.pick_encrypted));
+                        }
+                        rows.add(new PickerIndex.Row(id, cleanTitle, cleanFolder, meta.toString(),
+                                updated, encrypted, recycled));
                     }
                 }
             } catch (Throwable t) {
@@ -175,20 +204,38 @@ public final class PickerActivity extends Activity {
                 main.removeCallbacks(timeout);
                 if (isFinishing() || isDestroyed()) return;
                 loadingData = false;
-                failed = fail[0];
-                all.clear();
-                all.addAll(rows);
-                preloadSelection();
-                filter();
+                if (fail[0]) {
+                    if (!silent) {
+                        failed = true;
+                        showState(getString(R.string.pick_failed), false);
+                        renderCount();
+                    }
+                    return;
+                }
+                cachePkg = app.pkg;
+                cacheRows = rows;
+                cacheAt = System.currentTimeMillis();
+                index = new PickerIndex(rows);
+                if (silent && loaded) preserveSelection();
+                else preloadSelection();
+                loaded = true;
+                filterNow();
             });
         }, "note-watermark-list").start();
+    }
+
+    /** Keeps an in-progress selection when the list refreshes quietly underneath it. */
+    private void preserveSelection() {
+        Set<String> known = new HashSet<String>();
+        for (PickerIndex.Row row : index.all()) if (row.selectable()) known.add(row.id);
+        selected.retainAll(known);
     }
 
     private void preloadSelection() {
         selected.clear();
         String saved = prefs.getString(ConfigContract.KEY_SELECTION_PREFIX + app.pkg, "");
         if (saved.trim().isEmpty()) {
-            for (Row row : all) {
+            for (PickerIndex.Row row : index.all()) {
                 if (row.selectable()) selected.add(row.id);
             }
         } else {
@@ -198,31 +245,22 @@ public final class PickerActivity extends Activity {
             }
             // Drop ids that no longer exist, and never carry encrypted notes.
             Set<String> known = new HashSet<String>();
-            for (Row row : all) known.add(row.id);
+            for (PickerIndex.Row row : index.all()) known.add(row.id);
             selected.retainAll(known);
-            for (Row row : all) if (!row.selectable()) selected.remove(row.id);
+            for (PickerIndex.Row row : index.all()) if (!row.selectable()) selected.remove(row.id);
         }
     }
 
-    private void filter() {
-        String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
+    private void filterNow() {
+        String query = search.getText().toString().trim();
         shown.clear();
-        if (query.isEmpty()) {
-            shown.addAll(all);
-        } else {
-            for (Row row : all) {
-                if (row.title.toLowerCase(Locale.ROOT).contains(query)
-                        || row.folder.toLowerCase(Locale.ROOT).contains(query)) {
-                    shown.add(row);
-                }
-            }
-        }
+        shown.addAll(index.filter(query));
         adapter.notifyDataSetChanged();
         if (loadingData) {
             showState(getString(R.string.pick_loading), true);
         } else if (failed) {
             showState(getString(R.string.pick_failed), false);
-        } else if (all.isEmpty()) {
+        } else if (index.all().isEmpty()) {
             showState(getString(R.string.pick_empty), false);
         } else if (shown.isEmpty()) {
             showState(getString(R.string.pick_empty_search), false);
@@ -262,20 +300,25 @@ public final class PickerActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (wasPaused && failed && !loadingData) {
+        if (wasPaused) {
             wasPaused = false;
-            load();
+            if (failed && !loadingData) load();
+            else if (!loadingData) fetch(true);
         }
     }
 
     private void renderCount() {
+        List<PickerIndex.Row> all = index.all();
         int selectableTotal = 0;
-        for (Row row : all) if (row.selectable()) selectableTotal++;
         int chosen = 0;
         int visibleSelectable = 0;
         boolean allVisibleChosen = true;
-        for (Row row : all) if (row.selectable() && selected.contains(row.id)) chosen++;
-        for (Row row : shown) {
+        for (PickerIndex.Row row : all) {
+            if (!row.selectable()) continue;
+            selectableTotal++;
+            if (selected.contains(row.id)) chosen++;
+        }
+        for (PickerIndex.Row row : shown) {
             if (!row.selectable()) continue;
             visibleSelectable++;
             if (!selected.contains(row.id)) allVisibleChosen = false;
@@ -290,8 +333,9 @@ public final class PickerActivity extends Activity {
         }
         toggle.setVisibility(visibleSelectable > 0 ? View.VISIBLE : View.GONE);
         toggle.setText(allVisibleChosen ? R.string.pick_none : R.string.pick_all);
-        done.setEnabled(selectableTotal > 0 && !loadingData && !failed);
-        done.setAlpha(selectableTotal > 0 && !loadingData && !failed ? 1f : 0.38f);
+        boolean ready = selectableTotal > 0 && !loadingData && !failed;
+        done.setEnabled(ready);
+        done.setAlpha(ready ? 1f : 0.38f);
         done.setText(chosen > 0 && chosen < selectableTotal
                 ? getString(R.string.pick_done) + " (" + chosen + ")"
                 : getString(R.string.pick_done));
@@ -299,13 +343,13 @@ public final class PickerActivity extends Activity {
 
     private void toggleVisible() {
         boolean allChosen = true;
-        for (Row row : shown) {
+        for (PickerIndex.Row row : shown) {
             if (row.selectable() && !selected.contains(row.id)) {
                 allChosen = false;
                 break;
             }
         }
-        for (Row row : shown) {
+        for (PickerIndex.Row row : shown) {
             if (!row.selectable()) continue;
             if (allChosen) selected.remove(row.id);
             else selected.add(row.id);
@@ -317,7 +361,7 @@ public final class PickerActivity extends Activity {
     private void store() {
         int selectableTotal = 0;
         int chosen = 0;
-        for (Row row : all) {
+        for (PickerIndex.Row row : index.all()) {
             if (!row.selectable()) continue;
             selectableTotal++;
             if (selected.contains(row.id)) chosen++;
@@ -341,59 +385,67 @@ public final class PickerActivity extends Activity {
         finish();
     }
 
-    private String date(long millis) {
-        if (millis <= 0) return "";
-        return new SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(new Date(millis));
-    }
-
     private final class Adapter extends BaseAdapter {
         @Override public int getCount() { return shown.size(); }
         @Override public Object getItem(int position) { return shown.get(position); }
         @Override public long getItemId(int position) { return position; }
 
         @Override public View getView(int position, View convert, ViewGroup parent) {
-            View row = convert != null ? convert
-                    : LayoutInflater.from(PickerActivity.this).inflate(R.layout.item_pick, parent, false);
-            Row item = shown.get(position);
-            TextView title = row.findViewById(R.id.pickTitle);
-            TextView meta = row.findViewById(R.id.pickMeta);
-            CheckBox check = row.findViewById(R.id.pickCheck);
-            title.setText(item.title);
-            StringBuilder line = new StringBuilder();
-            if (!item.folder.isEmpty()) line.append(item.folder);
-            String when = date(item.updated);
-            if (!when.isEmpty()) {
-                if (line.length() > 0) line.append(" · ");
-                line.append(when);
+            Holder holder;
+            if (convert == null) {
+                convert = LayoutInflater.from(PickerActivity.this).inflate(R.layout.item_pick, parent, false);
+                holder = new Holder(convert);
+                convert.setTag(holder);
+            } else {
+                holder = (Holder) convert.getTag();
             }
-            if (item.encrypted) {
-                if (line.length() > 0) line.append(" · ");
-                line.append(getString(R.string.pick_encrypted));
-            }
-            meta.setText(line.toString());
-            check.setChecked(item.selectable() && selected.contains(item.id));
-            check.setEnabled(item.selectable());
-            title.setAlpha(item.selectable() ? 1f : 0.55f);
-            meta.setAlpha(item.selectable() ? 1f : 0.55f);
-            row.setEnabled(item.selectable());
-            row.setClickable(item.selectable());
-            row.setOnClickListener(item.selectable() ? v -> {
+            holder.bind(shown.get(position));
+            return convert;
+        }
+    }
+
+    private final class Holder {
+        final View row;
+        final TextView title, meta;
+        final CheckBox check;
+        PickerIndex.Row item;
+
+        Holder(View row) {
+            this.row = row;
+            title = row.findViewById(R.id.pickTitle);
+            meta = row.findViewById(R.id.pickMeta);
+            check = row.findViewById(R.id.pickCheck);
+            row.setOnClickListener(v -> {
+                if (item == null || !item.selectable()) return;
                 if (selected.contains(item.id)) selected.remove(item.id);
                 else selected.add(item.id);
-                notifyDataSetChanged();
+                adapter.notifyDataSetChanged();
                 renderCount();
-            } : null);
-            row.setAccessibilityDelegate(item.selectable() ? new View.AccessibilityDelegate() {
+            });
+            row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
                 @Override public void onInitializeAccessibilityNodeInfo(View host,
                         AccessibilityNodeInfo info) {
                     super.onInitializeAccessibilityNodeInfo(host, info);
+                    PickerIndex.Row current = item;
                     info.setClassName(CheckBox.class.getName());
                     info.setCheckable(true);
-                    info.setChecked(selected.contains(item.id));
-                    info.setEnabled(true);
+                    info.setChecked(current != null && selected.contains(current.id));
+                    info.setEnabled(current != null && current.selectable());
                 }
-            } : null);
-            return row;
+            });
+        }
+
+        void bind(PickerIndex.Row value) {
+            item = value;
+            title.setText(value.title);
+            meta.setText(value.meta);
+            check.setChecked(value.selectable() && selected.contains(value.id));
+            check.setEnabled(value.selectable());
+            title.setAlpha(value.selectable() ? 1f : 0.55f);
+            meta.setAlpha(value.selectable() ? 1f : 0.55f);
+            row.setEnabled(value.selectable());
+            row.setClickable(value.selectable());
+            row.setActivated(value.selectable() && selected.contains(value.id));
         }
     }
 }

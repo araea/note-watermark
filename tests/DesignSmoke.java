@@ -36,7 +36,6 @@ public final class DesignSmoke extends Instrumentation {
 
     @Override public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
-        // `am instrument -e display N` runs the screens on another display, e.g. a virtual one.
         String display = arguments == null ? null : arguments.getString("display");
         if (display != null) displayId = Integer.parseInt(display);
         start();
@@ -62,19 +61,23 @@ public final class DesignSmoke extends Instrumentation {
             checkRelease();
             preferences = getTargetContext().getSharedPreferences("settings", 0);
             original = preferences.getAll();
-            preferences.edit().remove("watermark_text").remove("keep_blank_space")
+            SharedPreferences.Editor clear = preferences.edit()
+                    .remove("watermark_text").remove("keep_blank_space")
                     .remove("last_custom_text").remove("selected_mode")
-                    .remove("selection_com.oplus.aipaper").remove("selection_com.coloros.note").commit();
+                    .remove("selection_com.oplus.aipaper").remove("selection_com.coloros.note");
+            for (String key : original.keySet()) {
+                if (key.startsWith("status_")) clear.remove(key);
+            }
+            clear.commit();
             checkPicker();
             launch();
-            runOnMainSync(() -> {
+            onUi(() -> {
                 check(mode() == MODE_BLANK, "unset settings start on the blank-spacing mode");
                 check(((Checkable) button(MODE_BLANK)).isChecked(), "the chosen mode is the checked item");
                 check(!((Checkable) button(MODE_HIDDEN)).isChecked()
                         && !((Checkable) button(MODE_CUSTOM)).isChecked(), "only one item is checked");
-                check(button(MODE_BLANK).getClass().getSuperclass().getName()
-                        .equals("com.google.android.material.listitem.ListItemCardView"),
-                        "choices are official M3E segmented list items");
+                check(button(MODE_BLANK).getClass().getSimpleName().equals("ChoiceButton"),
+                        "choices are the connected M3E toggle buttons");
                 android.view.accessibility.AccessibilityNodeInfo node =
                         button(MODE_BLANK).createAccessibilityNodeInfo();
                 check("android.widget.RadioButton".contentEquals(node.getClassName())
@@ -82,19 +85,29 @@ public final class DesignSmoke extends Instrumentation {
                         "a choice is announced as a checked radio button");
                 check(node.getCollectionItemInfo() != null && node.getCollectionItemInfo().getRowIndex() == 1,
                         "a choice announces its place in the list");
+                View modeGroup = (View) field(activity, "modeGroup");
+                android.view.accessibility.AccessibilityNodeInfo groupNode = modeGroup.createAccessibilityNodeInfo();
+                check(groupNode.getCollectionInfo() != null
+                                && groupNode.getCollectionInfo().getSelectionMode()
+                                == android.view.accessibility.AccessibilityNodeInfo.CollectionInfo.SELECTION_MODE_SINGLE,
+                        "the three choices form one single-choice group");
                 check(view("inputItem").getVisibility() == View.GONE,
                         "the text field only appears in the custom mode");
                 check(text("modeDetail").getText().toString().contains("空白"),
                         "the supporting line explains the blank mode");
-                check(pickButton(0).getVisibility() == View.VISIBLE
-                        && pickButton(0).getHeight() >= dp(48),
-                        "the selection button sits next to the export button at touch height");
-                check(hasState(button(MODE_CUSTOM), "state_last"),
-                        "without the field the custom choice closes the group");
-                check(hasState(view("previewCard"), "state_first"), "the preview opens the group");
                 check(view("previewFooter").getVisibility() == View.VISIBLE
-                        && view("previewWatermark").getVisibility() == View.INVISIBLE,
-                        "blank spacing keeps the footer's height without its text");
+                                && view("previewWatermark").getVisibility() == View.INVISIBLE
+                                && view("previewDivider").getVisibility() == View.INVISIBLE,
+                        "blank spacing keeps the footer's height without its text or rule");
+                check(view("previewCard").getContentDescription().toString().contains("分享长图底部"),
+                        "the preview is one summary node");
+                check(view("shareCard").getHeight() > 0 && view("shareCard").getHeight() < dp(320),
+                        "the share card stays compact at normal text");
+                for (View v : new View[] { button(MODE_HIDDEN), button(MODE_BLANK), button(MODE_CUSTOM),
+                        exportButton(0), pickButton(0), view("versionCard"), view("autoCard"),
+                        view("backupRow") })
+                    if (v.getVisibility() == View.VISIBLE)
+                        check(v.getHeight() >= dp(48), "target >= 48dp: " + idName(v));
 
                 button(MODE_HIDDEN).performClick();
                 check(view("previewFooter").getVisibility() == View.GONE, "hidden collapses the footer");
@@ -106,10 +119,6 @@ public final class DesignSmoke extends Instrumentation {
 
                 button(MODE_CUSTOM).performClick();
                 check(view("inputItem").getVisibility() == View.VISIBLE, "custom reveals the text field");
-                check(hasState(button(MODE_CUSTOM), "state_last"),
-                        "the custom choice stays the last item of the group");
-                check(view("inputItem").getParent() == view("content"),
-                        "the field sits on its own card outside the option group");
                 check(text("modeDetail").getText().toString().contains("空白"),
                         "the supporting line explains the blank custom result");
                 check(error() == null, "blank custom text is supported, not marked invalid");
@@ -120,10 +129,10 @@ public final class DesignSmoke extends Instrumentation {
                 check(helper() == null, "a written line needs no helper");
                 check(text("previewWatermark").getText().toString().equals("M3 Expressive"),
                         "the preview trims what it shows");
-                check(text("modeDetail").getText().toString().contains("M3 Expressive"),
-                        "the supporting line names the written line");
                 check(view("previewDivider").getVisibility() == View.VISIBLE,
                         "a custom watermark brings back the rule above it");
+                check(text("modeDetail").getText().toString().contains("M3 Expressive"),
+                        "the supporting line names the written line");
                 flush();
                 check(preferences.getString("watermark_text", "").equals("M3 Expressive"),
                         "typing persists on its own");
@@ -142,13 +151,8 @@ public final class DesignSmoke extends Instrumentation {
                 flush();
             });
 
-            // The phone can stop this activity the moment it launches (a lock screen keeps
-            // focus), and a stopped activity's bundle is captured before the checks run, so
-            // the instance state is asserted on a bundle taken here rather than through the
-            // system's own timing. What recreation still proves deterministically is the
-            // retained export job, which never travels through a bundle.
             Bundle saved = new Bundle();
-            runOnMainSync(() -> {
+            onUi(() -> {
                 callActivityOnSaveInstanceState(activity, saved);
                 check(saved.getInt("mode", -1) == MODE_CUSTOM, "instance state records the mode");
                 check("Draft survives recreation".equals(saved.getString("draft")),
@@ -158,16 +162,16 @@ public final class DesignSmoke extends Instrumentation {
                 set(job, "message", "正在整理便签与附件，请稍候…");
             });
             ActivityMonitor monitor = addMonitor("com.jy.notewatermark.ConfigActivity", null, false);
-            runOnMainSync(() -> activity.recreate());
+            onUi(() -> activity.recreate());
             Activity replacement = monitor.waitForActivityWithTimeout(10000);
             check(replacement != null, "activity recreated");
             activity = replacement;
             removeMonitor(monitor);
             waitForIdleSync();
-            runOnMainSync(() -> {
+            onUi(() -> {
                 for (View button : exportButtons())
                     check(!button.isEnabled(), "an in-flight export stays disabled after recreation");
-                check(view("exportProgress").getVisibility() == View.VISIBLE,
+                check(view("exportProgressRow").getVisibility() == View.VISIBLE,
                         "export progress survives recreation");
                 Object job = field(activity, "exportJob");
                 set(job, "running", false);
@@ -200,17 +204,15 @@ public final class DesignSmoke extends Instrumentation {
             });
             close();
 
-            // A cold start is what a user actually comes back to: the mode and the line
-            // are read back from the settings the screen saved on its own.
             launch();
-            runOnMainSync(() -> {
+            onUi(() -> {
                 button(MODE_CUSTOM).performClick();
                 edit().setText("回到原处");
                 flush();
             });
             close();
             launch();
-            runOnMainSync(() -> {
+            onUi(() -> {
                 check(mode() == MODE_CUSTOM, "a cold start reopens on the saved mode");
                 check(edit().getText().toString().equals("回到原处"),
                         "a cold start brings the saved line back");
@@ -222,14 +224,14 @@ public final class DesignSmoke extends Instrumentation {
             close();
 
             launch();
-            runOnMainSync(() -> {
+            onUi(() -> {
                 button(MODE_CUSTOM).performClick();
                 edit().setText("");
                 flush();
             });
             close();
             launch();
-            runOnMainSync(() -> {
+            onUi(() -> {
                 check(mode() == MODE_CUSTOM, "empty custom selection survives a cold start");
                 check(edit().length() == 0, "empty custom draft stays empty on cold start");
                 button(MODE_BLANK).performClick();
@@ -238,45 +240,49 @@ public final class DesignSmoke extends Instrumentation {
             close();
 
             launch();
-            capture("light", STATUS_ACTIVE);
-            runOnMainSync(() -> {
+            capture("light", STATUS_ACTIVE, true);
+            onUi(() -> {
                 button(MODE_CUSTOM).performClick();
                 edit().setText("摘自我的便签");
                 flush();
             });
-            capture("light-custom", STATUS_ACTIVE);
-            runOnMainSync(() -> {
+            capture("light-custom", STATUS_ACTIVE, true);
+            onUi(() -> {
                 button(MODE_HIDDEN).performClick();
                 flush();
             });
-            capture("light-hidden", STATUS_ACTIVE);
-            runOnMainSync(() -> {
+            capture("light-hidden", STATUS_ACTIVE, true);
+            onUi(() -> {
                 button(MODE_BLANK).performClick();
                 flush();
             });
             close();
             launch();
-            capture("light-inactive", STATUS_INACTIVE);
+            capture("light-inactive", STATUS_INACTIVE, false);
             close();
             launch();
-            capture("light-idle", STATUS_IDLE);
-            capture("light-scope", STATUS_SCOPE);
-            runOnMainSync(() -> check(((TextView) field(((Object[]) field(activity, "rows"))[0], "title"))
-                    .getText().toString().contains("作用域"), "the scope row says what is missing"));
+            capture("light-idle", STATUS_IDLE, false);
+            capture("light-scope", STATUS_SCOPE, false);
+            onUi(() -> {
+                check(text("statusSummary").getText().toString().contains("待处理"),
+                        "the header summarises a problem when one app needs attention");
+                check(((TextView) field(rows()[0], "detail")).getText().toString().contains("授权")
+                                || ((TextView) field(rows()[1], "detail")).getText().toString().contains("授权"),
+                        "the scope tile says what action it offers");
+            });
             close();
             dark = true;
             launch();
-            capture("dark", STATUS_ACTIVE);
+            capture("dark", STATUS_ACTIVE, true);
             pinUpdate(0, 0, "");
-            capture("dark-update", STATUS_ACTIVE);
+            capture("dark-update", STATUS_ACTIVE, true);
             close();
             dark = false;
 
-            // The update card, pinned through each of its states.
             launch();
             pinUpdate(0, 0, "");
-            capture("light-update", STATUS_ACTIVE);
-            runOnMainSync(() -> {
+            capture("light-update", STATUS_ACTIVE, true);
+            onUi(() -> {
                 check(view("updateItem").getVisibility() == View.VISIBLE, "a newer release gets its card");
                 check(text("updateTitle").getText().toString().contains("4.9.0"), "the card names the version");
                 check(text("updateDetail").getText().toString().equals("新增：一键更新 · 修复：导出偶尔中断"),
@@ -286,20 +292,24 @@ public final class DesignSmoke extends Instrumentation {
                         "update targets >= 48dp");
                 check(text("versionDetail").getText().toString().contains("4.9.0"),
                         "the version row points at the new version too");
+                android.view.accessibility.AccessibilityNodeInfo auto =
+                        view("autoCard").createAccessibilityNodeInfo();
+                check("android.widget.Switch".contentEquals(auto.getClassName()) && auto.isCheckable()
+                                && auto.isChecked(), "the auto update row is announced as a checked switch");
             });
             pinUpdate(1, 2_000_000, "");
-            capture("light-update-downloading", STATUS_ACTIVE);
-            runOnMainSync(() -> {
+            capture("light-update-downloading", STATUS_ACTIVE, true);
+            onUi(() -> {
                 check(view("updateProgress").getVisibility() == View.VISIBLE, "a download shows its progress");
                 check(text("updateAction").getText().toString().equals("取消"), "a download can be cancelled");
             });
             pinUpdate(2, 0, "");
-            capture("light-update-permission", STATUS_ACTIVE);
-            runOnMainSync(() -> check(text("updateAction").getText().toString().equals("去允许"),
+            capture("light-update-permission", STATUS_ACTIVE, true);
+            onUi(() -> check(text("updateAction").getText().toString().equals("去允许"),
                     "a missing install permission leads to the setting"));
             pinUpdate(0, 0, "安装包的签名与当前的素笺不同，没法覆盖安装");
-            capture("light-update-failed", STATUS_ACTIVE);
-            runOnMainSync(() -> {
+            capture("light-update-failed", STATUS_ACTIVE, true);
+            onUi(() -> {
                 check(text("updateAction").getText().toString().equals("重试"), "a failure offers a retry");
                 check(text("updateStatus").getText().toString().contains("签名"), "and says what went wrong");
             });
@@ -308,12 +318,15 @@ public final class DesignSmoke extends Instrumentation {
             fontScale = 2f;
             density = Math.round(getTargetContext().getResources().getDisplayMetrics().widthPixels / 320f * 160);
             launch();
-            runOnMainSync(() -> {
+            onUi(() -> {
                 relayout(activity.getWindow().getDecorView());
                 checkTextBounds(activity.getWindow().getDecorView());
+                check(((LinearLayout) field(activity, "modeGroup")).getOrientation() == LinearLayout.VERTICAL,
+                        "large text on a narrow screen stacks the three choices");
+                check(button(MODE_BLANK).getHeight() >= dp(48), "stacked choice still has a 48dp target");
             });
             pinUpdate(1, 2_000_000, "");
-            runOnMainSync(() -> {
+            onUi(() -> {
                 relayout(activity.getWindow().getDecorView());
                 checkTextBounds(activity.getWindow().getDecorView());
                 button(MODE_CUSTOM).performClick();
@@ -323,7 +336,7 @@ public final class DesignSmoke extends Instrumentation {
                 relayout(activity.getWindow().getDecorView());
                 checkTextBounds(activity.getWindow().getDecorView());
             });
-            capture("large-text-320dp", STATUS_ACTIVE);
+            capture("large-text-320dp", STATUS_ACTIVE, false);
             close();
             restore();
             result.putString("stream", "\n" + report + "PASS: expressive settings UI\n");
@@ -335,7 +348,7 @@ public final class DesignSmoke extends Instrumentation {
         }
     }
 
-    /** The selection screen: it reads the list through the hook, toggles a row and saves the range. */
+    /** The selection screen: it reads the list through the hook, searches, toggles a row and saves the range. */
     private void checkPicker() throws Exception {
         Intent intent = new Intent().setClassName(getTargetContext(), "com.jy.notewatermark.PickerActivity")
                 .putExtra("package", "com.oplus.aipaper")
@@ -348,7 +361,7 @@ public final class DesignSmoke extends Instrumentation {
             int count = 0;
             for (int attempt = 0; attempt < 100; attempt++) {
                 final int[] loaded = { 0 };
-                runOnMainSync(() -> {
+                onUi(() -> {
                     android.widget.ListView list = (android.widget.ListView) field(picker, "list");
                     loaded[0] = list.getAdapter() == null ? 0 : list.getAdapter().getCount();
                 });
@@ -361,7 +374,7 @@ public final class DesignSmoke extends Instrumentation {
                 try { cold = (Boolean) field(picker, "failed"); } catch (Exception ignored) { }
                 if (cold) {
                     final boolean[] state = { false };
-                    runOnMainSync(() -> {
+                    onUi(() -> {
                         View retry = (View) field(picker, "retry");
                         View open = (View) field(picker, "open");
                         String message = ((TextView) field(picker, "empty")).getText().toString();
@@ -377,29 +390,59 @@ public final class DesignSmoke extends Instrumentation {
             }
             check(count > 0, "the picker lists the notes the app exports");
             final int total = count;
-            runOnMainSync(() -> {
+            final int[] selectableTotal = { 0 };
+            onUi(() -> {
+                android.widget.ListView list = (android.widget.ListView) field(picker, "list");
+                relayout(picker.getWindow().getDecorView());
+                Object ui = field(picker, "ui");
+                write("picker-light", picker.getWindow().getDecorView(), (Integer) field(ui, "page"));
+                java.util.Set<String> selected = (java.util.Set<String>) field(picker, "selected");
+                int selectedNow = selected.size();
+                // Encrypted notes are never selectable; everything selectable starts checked.
+                Object index = field(picker, "index");
+                int selectable = 0;
                 try {
-                    android.widget.ListView list = (android.widget.ListView) field(picker, "list");
-                    relayout(picker.getWindow().getDecorView());
-                    Object ui = field(picker, "ui");
-                    write("picker-light", picker.getWindow().getDecorView(), (Integer) field(ui, "page"));
-                    java.util.Set<String> selected = (java.util.Set<String>) field(picker, "selected");
-                    check(selected.size() == total, "opening the picker with no saved range checks every note");
-                    View row = list.getAdapter().getView(0, null, list);
-                    row.performClick();
-                    check(selected.size() == total - 1, "tapping a row toggles its selection");
-                    View done = (View) field(picker, "done");
-                    done.performClick();
-                } catch (Exception error) {
-                    throw new RuntimeException(error);
+                    java.lang.reflect.Method allMethod = index.getClass().getDeclaredMethod("all");
+                    allMethod.setAccessible(true);
+                    java.util.List<?> all = (java.util.List<?>) allMethod.invoke(index);
+                    for (Object item : all) {
+                        if (!(Boolean) field(item, "encrypted")) selectable++;
+                    }
+                } catch (Exception reflection) {
+                    throw new RuntimeException(reflection);
                 }
+                selectableTotal[0] = selectable;
+                check(selectedNow == selectable, "opening the picker with no saved range checks every selectable note ("
+                        + selectedNow + " / " + selectable + " of " + total + ")");
+                View row = list.getAdapter().getView(0, null, list);
+                row.performClick();
+                int after = ((java.util.Set<String>) field(picker, "selected")).size();
+                check(after == selectable - 1, "tapping a row toggles its selection");
+                EditText search = (EditText) field(picker, "search");
+                search.setText("no-such-note-zzz");
+            });
+            Thread.sleep(180);
+            onUi(() -> {
+                android.widget.ListView list = (android.widget.ListView) field(picker, "list");
+                check(list.getAdapter().getCount() == 0, "a query with no match empties the list");
+                EditText search = (EditText) field(picker, "search");
+                search.setText("");
+            });
+            Thread.sleep(180);
+            onUi(() -> {
+                android.widget.ListView list = (android.widget.ListView) field(picker, "list");
+                check(list.getAdapter().getCount() == total, "clearing the query restores every row");
+                View done = (View) field(picker, "done");
+                check(done.getHeight() >= Math.round(48 * picker.getResources().getDisplayMetrics().density),
+                        "picker done target >= 48dp");
+                done.performClick();
             });
             String saved = preferences.getString("selection_com.oplus.aipaper", "");
-            check(!saved.isEmpty() && saved.split("\\n").length == total - 1,
+            check(!saved.isEmpty() && saved.split("\\n").length == selectableTotal[0] - 1,
                     "finishing the picker saves the selected range");
             preferences.edit().remove("selection_com.oplus.aipaper").commit();
         } finally {
-            runOnMainSync(() -> picker.finish());
+            onUi(() -> picker.finish());
             waitForIdleSync();
         }
     }
@@ -413,7 +456,19 @@ public final class DesignSmoke extends Instrumentation {
         waitForIdleSync();
     }
 
-    private void close() { runOnMainSync(() -> activity.finish()); waitForIdleSync(); activity = null; }
+    private void close() { onUi(() -> activity.finish()); waitForIdleSync(); activity = null; }
+
+    /** Runs a checked block on the main thread and rethrows its failure on the test thread. */
+    private void onUi(Runnable block) {
+        final Throwable[] failure = { null };
+        runOnMainSync(() -> {
+            try { block.run(); } catch (Throwable t) { failure[0] = t; }
+        });
+        Throwable t = failure[0];
+        if (t instanceof RuntimeException) throw (RuntimeException) t;
+        if (t instanceof Error) throw (Error) t;
+        if (t != null) throw new RuntimeException(t);
+    }
 
     private void restore() {
         if (original == null) return;
@@ -427,7 +482,6 @@ public final class DesignSmoke extends Instrumentation {
             else if (value instanceof Float) edit.putFloat(entry.getKey(), (Float) value);
         }
         edit.commit();
-        // The screens under test handed their test settings to Notes; hand back the real ones.
         try {
             Class<?> bridge = Class.forName("com.jy.notewatermark.NotesBridge", true,
                     getTargetContext().getClassLoader());
@@ -446,40 +500,47 @@ public final class DesignSmoke extends Instrumentation {
     }
 
     /** Pins the module state so the review screenshots do not depend on what the phone answers. */
-    private void capture(String name, int status) {
-        // Pinning first also blocks further probes; the settle lets an in-flight one land,
-        // and the second pin then has the screen to itself. The phone's lock screen keeps
-        // stopping and restarting this activity, which is what kicks those probes off.
+    private void capture(String name, int status, boolean checkSummary) {
         pin(status);
         settle();
         pin(status);
         settle();
-        runOnMainSync(() -> relayout(activity.getWindow().getDecorView()));
-        runOnMainSync(() -> {
-            ViewGroup scroll = (ViewGroup) view("scroll");
+        onUi(() -> relayout(activity.getWindow().getDecorView()));
+        onUi(() -> {
             View content = view("content");
             check(content.getWidth() > 0 && content.getHeight() > 0, "measured " + name);
             Object ui = field(activity, "ui");
             for (Object row : rows()) {
                 if (!(Boolean) field(row, "installed")) continue;
-                int card = ((android.content.res.ColorStateList) invokeResult(field(row, "card"),
-                        "getCardBackgroundColor")).getDefaultColor();
+                View card = (View) field(row, "card");
+                int bg = cardColor(card);
                 if (status == STATUS_ACTIVE || status == STATUS_IDLE) {
-                    check(card == (Integer) field(ui, "card"), "a working module sits on the plain list surface");
+                    check(bg == (Integer) field(ui, "card"), "a working module sits on the plain card surface");
                 } else if (status == STATUS_SCOPE) {
-                    check(card == (Integer) field(ui, "tertiaryContainer"),
+                    check(bg == (Integer) field(ui, "tertiaryContainer"),
                             "a missing scope is flagged without the weight of an error");
                 } else {
-                    check(card == (Integer) field(ui, "errorContainer"),
-                            "a module that is not working turns its item into an error container");
+                    check(bg == (Integer) field(ui, "errorContainer"),
+                            "a module that is not working turns its tile into an error container");
                 }
-                check(((View) field(row, "detail")).getVisibility() == View.VISIBLE, "the status says what it means");
-                check(((View) field(row, "loading")).getVisibility() == View.GONE, "a settled status stops loading");
+                check(((View) field(row, "detail")).getVisibility() == View.VISIBLE,
+                        "the status says what it means");
+                check(((View) field(row, "loading")).getVisibility() == View.GONE,
+                        "a settled status stops loading");
                 check(((View) field(row, "card")).getHeight() >= dp(48), "status refresh target >= 48dp");
+            }
+            if (checkSummary) {
+                check(text("statusSummary").getText().toString().contains("/"),
+                        "the header summarises the two apps at a glance");
+            }
+            int densityScale = Math.round(activity.getResources().getDisplayMetrics().density);
+            if (name.equals("light")) {
+                check(content.getHeight() / densityScale <= 950,
+                        "the common page is compact (" + (content.getHeight() / densityScale) + "dp)");
             }
             View viewport = activity.getWindow().getDecorView();
             write(name, viewport, (Integer) field(ui, "page"));
-            write(name + "-page", scroll.getChildAt(0), (Integer) field(ui, "page"));
+            write(name + "-page", (View) ((ViewGroup) view("scroll")).getChildAt(0), (Integer) field(ui, "page"));
             checkContrast(ui, "ink", "card");
             checkContrast(ui, "muted", "card");
             checkContrast(ui, "muted", "page");
@@ -491,6 +552,7 @@ public final class DesignSmoke extends Instrumentation {
             checkContrast(ui, "onSecondaryContainer", "secondaryContainer");
             checkContrast(ui, "onTertiary", "tertiary");
             checkContrast(ui, "onTertiaryContainer", "tertiaryContainer");
+            checkContrast(ui, "onSurfaceInverse", "surfaceInverse");
             checkContrast(ui, "onError", "error");
             checkContrast(ui, "onErrorContainer", "errorContainer");
             for (View button : exportButtons())
@@ -500,12 +562,6 @@ public final class DesignSmoke extends Instrumentation {
         });
     }
 
-    /**
-     * The phone keeps this activity stopped (its lock screen holds focus), and a stopped
-     * window never runs a traversal, so a state change would otherwise be screenshotted
-     * against the previous layout. Measuring and laying out by hand keeps the review
-     * images honest.
-     */
     private static void relayout(View root) {
         root.measure(View.MeasureSpec.makeMeasureSpec(root.getWidth(), View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(root.getHeight(), View.MeasureSpec.EXACTLY));
@@ -513,7 +569,7 @@ public final class DesignSmoke extends Instrumentation {
     }
 
     private void pin(int status) {
-        runOnMainSync(() -> {
+        onUi(() -> {
             for (Object row : rows()) {
                 set(row, "checking", true);
                 set(row, "status", (Boolean) field(row, "installed") ? status : 4);
@@ -522,10 +578,9 @@ public final class DesignSmoke extends Instrumentation {
         });
     }
 
-    /** Gives the state transition time to land, so a screenshot is not a half-played animation. */
     private void settle() {
         waitForIdleSync();
-        try { Thread.sleep(700); } catch (InterruptedException ignored) { }
+        try { Thread.sleep(650); } catch (InterruptedException ignored) { }
         waitForIdleSync();
     }
 
@@ -554,6 +609,15 @@ public final class DesignSmoke extends Instrumentation {
         return Math.round(value * activity.getResources().getDisplayMetrics().density);
     }
 
+    private int cardColor(View view) {
+        try {
+            Object fill = invokeResult(view.getBackground(), "getFillColor");
+            return (Integer) invokeResult(fill, "getDefaultColor");
+        } catch (Exception error) {
+            throw new RuntimeException(error);
+        }
+    }
+
     private void checkContrast(Object ui, String foreground, String background) {
         double a = luminance((Integer) field(ui, foreground));
         double b = luminance((Integer) field(ui, background));
@@ -580,7 +644,7 @@ public final class DesignSmoke extends Instrumentation {
                 check(text.getLayout().getHeight() <= text.getHeight() - text.getCompoundPaddingTop() - text.getCompoundPaddingBottom(),
                         "no vertical clipping: " + text.getText());
                 for (int line = 0; line < text.getLayout().getLineCount(); line++)
-                    check(text.getLayout().getEllipsisCount(line) == 0, "no truncated labels");
+                    check(text.getLayout().getEllipsisCount(line) == 0, "no truncated labels: " + text.getText());
             }
         }
         if (view instanceof ViewGroup) {
@@ -617,19 +681,16 @@ public final class DesignSmoke extends Instrumentation {
         try { return (CharSequence) layout.getClass().getMethod("getHelperText").invoke(layout); }
         catch (Exception failure) { throw new RuntimeException(failure); }
     }
-    /** ListItemLayout marks segment positions with the framework's state_first / middle / last. */
-    private boolean hasState(View view, String name) {
-        int attr = android.content.res.Resources.getSystem().getIdentifier(name, "attr", "android");
-        check(attr != 0, "resolved " + name);
-        for (int state : view.getDrawableState()) if (state == attr) return true;
-        return false;
-    }
     private CharSequence error() {
         Object layout = field(activity, "inputLayout");
         try { return (CharSequence) layout.getClass().getMethod("getError").invoke(layout); }
         catch (Exception failure) { throw new RuntimeException(failure); }
     }
     private void flush() { invoke(activity, "flush"); }
+    private String idName(View v) {
+        try { return v.getResources().getResourceEntryName(v.getId()); }
+        catch (Exception e) { return "view"; }
+    }
 
     /** Exported pages must show their pictures from the archive, not from the Notes app. */
     private void checkExportLinks() throws Exception {
@@ -652,7 +713,6 @@ public final class DesignSmoke extends Instrumentation {
         check(linked.endsWith("<a src=\"2a57-cb8e\">"), "only img sources are rewritten");
     }
 
-    /** Guard against accepting look-alike classes or modifying views outside the footer. */
     private void checkShareAdapt() throws Exception {
         Class<?> adapt = Class.forName("com.jy.notewatermark.ShareAdapt", true,
                 getTargetContext().getClassLoader());
@@ -677,7 +737,6 @@ public final class DesignSmoke extends Instrumentation {
                 "reflection still resolves the verified share footer");
     }
 
-    /** The newer app's share surfaces: which style leaves the legacy footer alone, and what the page is told. */
     private void checkPaperShare() throws Exception {
         ClassLoader loader = getTargetContext().getClassLoader();
         Class<?> adapt = Class.forName("com.jy.notewatermark.ShareAdapt", true, loader);
@@ -707,7 +766,6 @@ public final class DesignSmoke extends Instrumentation {
                 "blank keeps the room");
     }
 
-    /** A repository page in the shape modules.lsposed.org serves, newest first but out of order. */
     private static final String PAGE = "{\"releases\":["
             + "{\"tagName\":\"99-9.9.9\",\"isPrerelease\":true,\"releaseAssets\":[{\"name\":\"a.apk\","
             + "\"downloadUrl\":\"https://x/a.apk\",\"size\":1}]},"
@@ -726,9 +784,17 @@ public final class DesignSmoke extends Instrumentation {
             + "{\"tagName\":\"32-5.1.0\",\"releaseAssets\":[{\"name\":\"NoteWatermark.apk\","
             + "\"downloadUrl\":\"http://plain/a.apk\",\"size\":5}]}]}";
 
+    private static final String MIRROR = "{\"package\":\"com.jy.notewatermark\","
+            + "\"tag\":\"23-5.1.0\",\"versionName\":\"5.1.0\",\"versionCode\":23,\"size\":5600000,"
+            + "\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\","
+            + "\"url\":\"https://120.26.241.127/note-watermark/NoteWatermark-5.1.0.apk\","
+            + "\"fallbackUrl\":\"https://github.com/araea/note-watermark/releases/download/23-5.1.0/NoteWatermark.apk\","
+            + "\"page\":\"https://120.26.241.127/note-watermark/\","
+            + "\"publishedAt\":\"2026-12-28T01:00:00Z\","
+            + "\"notes\":\"## 5.1.0 · 素笺\\n\\n### 新增：国内镜像\\n\\n- **快**：一次点按\\n\"}";
+
     private Object release;
 
-    /** Reading the repository: what is offered, from where, and how it is summed up. */
     private void checkRelease() throws Exception {
         Class<?> type = Class.forName("com.jy.notewatermark.Release", true, getTargetContext().getClassLoader());
         java.lang.reflect.Method parse = type.getDeclaredMethod("parse", String.class);
@@ -760,17 +826,40 @@ public final class DesignSmoke extends Instrumentation {
         github.setAccessible(true);
         Object fromGitHub = github.invoke(null, "{\"tag_name\":\"30-4.9.0\",\"body\":\"## 4.9.0 · 素笺\\n\\n"
                 + "### 新增：一键更新\\n\\n- **快**：`一次` 点按\\n- 二\\n\\n收尾 <b>\",\"assets\":[{\"name\":"
-                + "\"NoteWatermark.apk\",\"size\":9,\"browser_download_url\":\"https://github.com/a.apk\"}]}");
+                + "\"NoteWatermark.apk\",\"size\":9,\"browser_download_url\":\"https://github.com/a.apk\","
+                + "\"digest\":\"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}]}");
         check(fromGitHub != null && (Long) field(fromGitHub, "code") == 30L, "GitHub's latest release is read too");
         String notes = (String) field(fromGitHub, "notes");
         check(notes.contains("<h3>新增：一键更新</h3>") && notes.contains("<li><strong>快</strong>：<code>一次</code> 点按</li>")
                 && notes.contains("</ul>\n<p>收尾 &lt;b&gt;</p>"), "its Markdown notes become the same HTML, escaped");
         check("新增：一键更新".equals(summary.invoke(fromGitHub)), "and sum up the same way");
+
+        java.lang.reflect.Method mirror = type.getDeclaredMethod("parseMirror", String.class);
+        mirror.setAccessible(true);
+        Object domestic = mirror.invoke(null, MIRROR);
+        check(domestic != null && (Long) field(domestic, "code") == 23L
+                && "5.1.0".equals(field(domestic, "version")), "the domestic mirror manifest is read");
+        check("https://120.26.241.127/note-watermark/NoteWatermark-5.1.0.apk".equals(field(domestic, "url"))
+                && ((String) field(domestic, "fallback")).contains("github.com/araea/note-watermark"),
+                "the mirror supplies both the domestic APK and a fallback");
+        check(((String) field(domestic, "sha256")).startsWith("0123456789"), "the mirror's digest is kept");
+        check("新增：国内镜像".equals(summary.invoke(domestic)), "the mirror's Markdown notes sum up like the rest");
+        check(((String) field(domestic, "page")).equals("https://120.26.241.127/note-watermark/"),
+                "the release page points at the domestic landing page");
+        Object mirrorAgain = back.invoke(null, json.invoke(domestic));
+        check(field(mirrorAgain, "sha256").equals(field(domestic, "sha256")),
+                "the mirror digest survives the release cache");
+        check(mirror.invoke(null, MIRROR.replace("com.jy.notewatermark", "com.example.other")) == null,
+                "a manifest for another package is ignored");
+        check(mirror.invoke(null, MIRROR.replace("https://120.26.241.127", "http://120.26.241.127")) == null,
+                "a plain-http manifest is ignored");
+        check(mirror.invoke(null, MIRROR.replace("\"versionCode\":23", "\"versionCode\":24")) == null,
+                "a manifest whose tag and code disagree is ignored");
     }
 
     /** Shows the update card in a given state, detached from the real checks. */
     private void pinUpdate(int phase, long done, String failure) {
-        runOnMainSync(() -> {
+        onUi(() -> {
             try {
                 ClassLoader loader = getTargetContext().getClassLoader();
                 Object updater = field(activity, "updater");

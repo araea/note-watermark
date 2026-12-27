@@ -26,6 +26,18 @@
     <string name="status_checking_detail">正在询问 ColorOS %1$s</string>
     <string name="status_recheck">点按可重新检查</string>
 
+    <!-- Compact status tiles: the full sentences above remain the accessibility label. -->
+    <string name="status_short_checking">正在确认…</string>
+    <string name="status_short_active">已生效 · %1$s</string>
+    <string name="status_short_idle">已就绪 · 启动后生效</string>
+    <string name="status_short_stale">旧版 · 重启应用</string>
+    <string name="status_short_inactive">未生效 · 点按检查</string>
+    <string name="status_short_scope">需授权 · 点按申请</string>
+    <string name="status_summary_good">%1$d / %2$d 已生效</string>
+    <string name="status_summary_attention">%1$d / %2$d 待处理</string>
+    <string name="status_summary_none">未安装</string>
+    <string name="status_summary_checking">确认中…</string>
+
     <!-- The one thing this module changes. -->
     <string name="share_section">分享长图底部</string>
     <string name="preview_label">效果预览</string>
@@ -41,14 +53,19 @@
     <string name="preview_sample_body">一些想法，一点日常。每一次记录，都保留本来的样子。</string>
     <string name="preview_sample_watermark_paper">ColorOS 笔记</string>
     <string name="preview_sample_watermark_notes">ColorOS 便签</string>
-    <string name="preview_note">示意效果，以实际分享为准。</string>
-    <string name="apply_hint">改动即时保存，重新打开分享页后生效。</string>
+    <string name="preview_note">以实际分享为准</string>
+    <string name="apply_hint">改动即时保存，重新打开分享页后生效</string>
+    <string name="apply_hint_short">改动即时保存 · 重开分享页生效</string>
+    <string name="saved_instant">即时保存</string>
+    <string name="watermark_cleared">已清空水印文字</string>
+    <string name="undo">撤销</string>
 
     <!-- Backup -->
     <string name="export_section">导出</string>
+    <string name="export_save_caption">保存到「下载」</string>
     <string name="export_title">整理为 ZIP</string>
-    <string name="export_body">按笔记库、分类保存到系统「下载」文件夹，包含文本、HTML 与附件</string>
-    <string name="export_privacy">加密内容会自动跳过</string>
+    <string name="export_body">按笔记库、分类保存，含文本、HTML 与附件</string>
+    <string name="export_privacy">加密内容自动跳过</string>
     <string name="export_action_paper">导出全部笔记</string>
     <string name="export_action_notes">导出全部便签</string>
     <string name="export_selected_paper">导出所选 %1$d 条笔记</string>
@@ -104,8 +121,9 @@
     <string name="export_cannot_open">无法打开 ColorOS %1$s。请手动打开，并确认模块已启用。</string>
     <string name="export_requested">已请求导出。请留意 ColorOS %1$s 内的完成提示；若无响应，请确认模块已启用并重新启动它。</string>
 
-    <!-- Updates, from the LSPosed module repository. -->
+    <!-- Updates: the domestic mirror first, then the LSPosed module repository. -->
     <string name="update_section">更新</string>
+    <string name="update_domestic_caption">国内镜像优先</string>
     <string name="update_available">素笺 %1$s 可以更新</string>
     <string name="update_meta">%1$s · %2$s发布</string>
     <string name="update_now">立即更新</string>
@@ -133,12 +151,12 @@
     <string name="date_this_year">M 月 d 日</string>
     <string name="date_other_year">yyyy 年 M 月 d 日</string>
     <string name="auto_title">自动检查更新</string>
-    <string name="auto_on">打开素笺时和每天一次；有新版本时通知你</string>
-    <string name="auto_on_silent">打开素笺时和每天一次；通知已关闭，只在这里提示</string>
-    <string name="auto_off">已关闭，可以点上一行手动检查</string>
-    <string name="update_source">更新取自 LSPosed 模块仓库；素笺只为检查和下载更新联网，不上传任何内容。</string>
+    <string name="auto_on">打开时与每天一次；有新版本时通知你</string>
+    <string name="auto_on_silent">打开时与每天一次；通知已关闭，只在这里提示</string>
+    <string name="auto_off">已关闭，可点上一行手动检查</string>
+    <string name="update_source">国内镜像优先，失败回退 LSPosed；仅检查和下载更新时联网</string>
     <string name="sheet_title">%1$s 更新内容</string>
-    <string name="sheet_page">在模块市场查看</string>
+    <string name="sheet_page">查看发布页</string>
     <string name="sheet_empty">这个版本没有写更新说明。</string>
 
     <string name="update_channel">更新提醒</string>
@@ -148,10 +166,10 @@
     <string name="update_done_title">素笺已更新到 %1$s</string>
     <string name="update_done_text">重新启动笔记和便签后，新版本开始接管分享。</string>
 
-    <string name="update_error_none">模块仓库里还没有可安装的版本</string>
-    <string name="update_error_page">模块仓库返回的内容无法识别，请稍后再试</string>
-    <string name="update_error_http">模块仓库暂时不可用（%1$d），请稍后再试</string>
-    <string name="update_error_offline">连不上模块仓库，请检查网络</string>
+    <string name="update_error_none">还没有可安装的版本</string>
+    <string name="update_error_page">更新服务返回的内容无法识别，请稍后再试</string>
+    <string name="update_error_http">更新服务暂时不可用（%1$d），请稍后再试</string>
+    <string name="update_error_offline">连不上更新服务，请检查网络</string>
     <string name="update_error_timeout">连接超时，请检查网络后重试</string>
     <string name="update_error_ssl">安全连接失败，请检查系统时间或网络代理</string>
     <string name="update_error_network">网络出错，请稍后再试</string>
