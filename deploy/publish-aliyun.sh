@@ -190,15 +190,17 @@ rm -f "$old"' < deploy/45-note-watermark.caddy
 
 ssh "$HOST" "install -d -m 0755 $DIR"
 
-# 2. Versioned APK: stream, verify SHA-256, atomic rename.
+# 2. Versioned APK: stream to a temp name, verify on the server, then rename atomically.
 ssh "$HOST" "set -eu
 cd $DIR
 tmp=\$(mktemp .apk.XXXXXXXX)
 trap 'rm -f \"\$tmp\"' EXIT
 cat >\"\$tmp\"
-echo '$SHA  '\"\$tmp\" | sha256sum -c - >/dev/null
 chmod 644 \"\$tmp\"
-if test -f '$ASSET'; then cmp '$ASSET' \"\$tmp\"; else mv \"\$tmp\" '$ASSET'; fi"
+if test -f '$ASSET' && cmp '$ASSET' \"\$tmp\"; then exit 0; fi
+mv \"\$tmp\" '$ASSET'" <"$APK"
+remote_sha=$(ssh "$HOST" "sha256sum '$DIR/$ASSET'" | cut -d' ' -f1)
+[ "$remote_sha" = "$SHA" ] || { echo "remote APK digest mismatch: $remote_sha != $SHA" >&2; exit 1; }
 
 put_remote() {
   ssh "$HOST" "set -eu
