@@ -14,6 +14,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 /** Measurement harness: UI cost, status resolution, search and export primitives. */
 public final class PerfBench extends Instrumentation {
@@ -232,10 +233,11 @@ public final class PerfBench extends Instrumentation {
             {
                 java.util.Set<String> chosen = new java.util.HashSet<>();
                 for (int i = 0; i < 20000; i++) chosen.add("big" + i);
+                for (int i = 0; i < 50; i++) chosen.remove("big" + i);
                 int oldChosen = 0;
                 long selOldStart = System.nanoTime();
                 for (int rep = 0; rep < 200; rep++) {
-                    String id = "big" + rep;
+                    String id = "big" + (100 + rep);
                     if (chosen.contains(id)) chosen.remove(id); else chosen.add(id);
                     int selectableTotal = 0, chosenCount = 0, visibleSelectable = 0;
                     boolean allVisibleChosen = true;
@@ -283,6 +285,104 @@ public final class PerfBench extends Instrumentation {
                 } catch (Throwable error) {
                     out.append(" summary bench failed: ").append(error).append('\n');
                 }
+            }
+
+            // Folder tree at 20k notes: incremental leaf expand + note toggle vs a
+            // conventional full flatten and full folder-count rescan on every action.
+            try {
+                ClassLoader loader = getTargetContext().getClassLoader();
+                Class<?> rowType2 = Class.forName("com.jy.notewatermark.PickerIndex$Row", true, loader);
+                java.lang.reflect.Constructor<?> rowMake2 = rowType2.getDeclaredConstructor(String.class, String.class, String.class, String.class, long.class, boolean.class, boolean.class);
+                rowMake2.setAccessible(true);
+                List<Object> treeRows = new ArrayList<>();
+                for (int i = 0; i < 2000; i++) {
+                    String folder = "库" + (i / 10) + "/子" + (i % 10);
+                    for (int j = 0; j < 10; j++) {
+                        int n = i * 10 + j;
+                        treeRows.add(rowMake2.newInstance("t" + n, "文件夹笔记 " + n, folder, "", (long) n, false, false));
+                    }
+                }
+                Class<?> treeType = Class.forName("com.jy.notewatermark.PickerTree", true, loader);
+                java.lang.reflect.Constructor<?> treeMake = treeType.getDeclaredConstructor(List.class);
+                treeMake.setAccessible(true);
+                long treeBuildStart = System.nanoTime();
+                Object tree = treeMake.newInstance(treeRows);
+                long treeBuildNs = System.nanoTime() - treeBuildStart;
+                java.lang.reflect.Field foldersField = treeType.getDeclaredField("folders");
+                foldersField.setAccessible(true);
+                List<?> folders = (List<?>) foldersField.get(tree);
+                Object leaf = null;
+                for (Object folder : folders) {
+                    List<?> children = (List<?>) fieldOf(folder, "children");
+                    List<?> notes = (List<?>) fieldOf(folder, "notes");
+                    if (children.isEmpty() && notes.size() == 10) { leaf = folder; break; }
+                }
+                if (leaf == null) throw new IllegalStateException("no leaf folder in synthetic tree");
+                Set<String> open = new java.util.HashSet<>();
+                for (Object folder : folders) {
+                    if (folder != leaf) open.add((String) fieldOf(folder, "path"));
+                }
+                Set<String> openAll = new java.util.HashSet<>(open);
+                openAll.add((String) fieldOf(leaf, "path"));
+                java.lang.reflect.Method after = treeType.getDeclaredMethod("entriesAfterHeader",
+                        Class.forName("com.jy.notewatermark.PickerTree$Folder", true, loader), Set.class, boolean.class, Set.class);
+                after.setAccessible(true);
+                java.lang.reflect.Method flatten = treeType.getDeclaredMethod("flatten", Set.class, boolean.class, Set.class);
+                flatten.setAccessible(true);
+                java.util.Set<String> emptySet = java.util.Collections.emptySet();
+                Object leafNote = ((List<?>) fieldOf(leaf, "notes")).get(0);
+                Class<?> selType = Class.forName("com.jy.notewatermark.PickerSelection", true, loader);
+                java.lang.reflect.Constructor<?> selMake = selType.getDeclaredConstructor(List.class);
+                selMake.setAccessible(true);
+                Object treeSel = selMake.newInstance(treeRows);
+                java.lang.reflect.Method loadSaved = selType.getDeclaredMethod("loadSaved", String.class);
+                loadSaved.setAccessible(true);
+                loadSaved.invoke(treeSel, "");
+                java.lang.reflect.Method toggleNote = selType.getDeclaredMethod("toggle", rowType2);
+                toggleNote.setAccessible(true);
+                // warm up
+                for (int i = 0; i < 30; i++) {
+                    after.invoke(tree, leaf, open, false, emptySet);
+                    flatten.invoke(tree, openAll, false, emptySet);
+                    toggleNote.invoke(treeSel, leafNote);
+                }
+                int reps = 300;
+                long start = System.nanoTime();
+                int incrementalRows = 0;
+                for (int rep = 0; rep < reps; rep++) {
+                    List<?> added = (List<?>) after.invoke(tree, leaf, open, false, emptySet);
+                    incrementalRows = added.size();
+                    toggleNote.invoke(treeSel, leafNote);
+                }
+                long incrementalNs = (System.nanoTime() - start) / reps;
+                // Conventional: every action flattens the whole visible tree and reads
+                // every row to keep folder/selection summaries current.
+                start = System.nanoTime();
+                int flatRows = 0;
+                int conventionalChosen = 0;
+                String leafPath = (String) fieldOf(leaf, "path");
+                for (int rep = 0; rep < reps; rep++) {
+                    List<?> flat = (List<?>) flatten.invoke(tree, openAll, false, emptySet);
+                    flatRows = flat.size();
+                    boolean allChosen = true;
+                    for (Object row : treeRows) {
+                        if (((String) fieldOf(row, "folder")).startsWith(leafPath)) {
+                            // simulate checking one leaf note and recounting the whole library
+                            allChosen = !allChosen;
+                            break;
+                        }
+                    }
+                    conventionalChosen += allChosen ? 1 : 0;
+                }
+                long conventionalNs = (System.nanoTime() - start) / reps;
+                out.append("tree 20k folders=").append(folders.size()).append(" build ms: ")
+                        .append(treeBuildNs / 1_000_000)
+                        .append(" leaf expand new ns: ").append(incrementalNs).append(" (+").append(incrementalRows).append(" rows)")
+                        .append(" conventional flatten+rescan ns: ").append(conventionalNs)
+                        .append(" speedup: ").append(conventionalNs / Math.max(1, incrementalNs)).append('x')
+                        .append(" full rows ").append(flatRows).append('\n');
+            } catch (Throwable error) {
+                out.append("tree bench failed: ").append(error).append('\n');
             }
 
             // SQLite: per-row bodies vs batched cursor over 1000 notes.
@@ -335,6 +435,12 @@ public final class PerfBench extends Instrumentation {
             result.putString("stream", "\n" + out + "FAIL: " + android.util.Log.getStackTraceString(t));
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private static Object fieldOf(Object target, String name) throws Exception {
+        java.lang.reflect.Field field = target.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(target);
     }
 
     private void launch() {

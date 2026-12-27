@@ -58,10 +58,10 @@
     </style>
     <!-- The serif wordmark carries the paper-and-ink character the launcher mark establishes. -->
     <style name="Text.Sujian.Wordmark">
-        <item name="android:fontFamily">serif</item>
-        <item name="android:textStyle">bold</item>
-        <item name="android:textSize">27sp</item>
-        <item name="android:letterSpacing">0.03</item>
+        <item name="android:fontFamily">@font/sujian_wordmark</item>
+        <item name="android:textStyle">normal</item>
+        <item name="android:textSize">30sp</item>
+        <item name="android:letterSpacing">0.04</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
     </style>
     <!-- Section headers in the Android settings idiom: small, emphasised, primary. -->
@@ -141,6 +141,19 @@
         <item name="android:paddingBottom">@dimen/space_xs</item>
         <item name="android:singleLine">false</item>
         <item name="android:maxLines">2</item>
+    </style>
+    <!-- Quiet 48dp icon action used beside the picker summary. -->
+    <style name="Widget.Sujian.Icon" parent="Widget.Material3Expressive.Button.TextButton">
+        <item name="android:minHeight">@dimen/touch_target</item>
+        <item name="android:minWidth">@dimen/touch_target</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="android:paddingLeft">0dp</item>
+        <item name="android:paddingRight">0dp</item>
+        <item name="android:gravity">center</item>
+        <item name="iconPadding">0dp</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconSize">22dp</item>
     </style>
     <!-- The range picker is the quiet half of a split button: same 48dp target, icon only. -->
     <style name="Widget.Sujian.Select" parent="Widget.Material3Expressive.Button.TonalButton">

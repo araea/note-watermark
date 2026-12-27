@@ -36,14 +36,14 @@ public final class TiptapCheck {
         eq("image resolved through the attachment id",
                 "{\"type\":\"doc\",\"content\":[{\"type\":\"imageCard\",\"attrs\":{\"attachId\":\"known\","
                 + "\"src\":\"/notes/n/known.webp\",\"width\":1520}}]}",
-                "<p><img src=\"x_附件/known file.webp\" alt=\"图片\"></p>\n", files);
+                "<p><img src=\"x_附件/known file.webp\" alt=\"图片\" loading=\"lazy\" decoding=\"async\"></p>\n", files);
         eq("image without a copy says so",
                 "{\"type\":\"doc\",\"content\":[{\"type\":\"imageCard\",\"attrs\":{\"attachId\":\"gone\"}}]}",
                 "<p class=\"missing\">［图片未导出］</p>\n", files);
 
         // Everything the stock editor can write.
         eq("empty paragraph keeps its line",
-                "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"}]}", "<p><br></p>\n", files);
+                "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"}]}", "<p class=\"blank\"><br></p>\n", files);
         eq("hard break and alignment",
                 "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"attrs\":{\"textAlign\":\"center\"},"
                 + "\"content\":[{\"type\":\"text\",\"text\":\"a\"},{\"type\":\"hardBreak\"},{\"type\":\"text\",\"text\":\"b\"}]}]}",
@@ -58,7 +58,7 @@ public final class TiptapCheck {
                 "{\"type\":\"doc\",\"content\":[{\"type\":\"table\",\"content\":[{\"type\":\"tableRow\",\"content\":["
                 + "{\"type\":\"tableHeader\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"h\"}]}]},"
                 + "{\"type\":\"tableCell\",\"attrs\":{\"colspan\":2},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"c\"}]}]}]}]}]}",
-                "<table>\n<tr><th><p>h</p>\n</th><td colspan=\"2\"><p>c</p>\n</td></tr>\n</table>\n", files);
+                "<div class=\"table-wrap\">\n<table>\n<tr><th><p>h</p>\n</th><td colspan=\"2\"><p>c</p>\n</td></tr>\n</table>\n</div>\n", files);
         eq("code block is verbatim and escaped",
                 "{\"type\":\"doc\",\"content\":[{\"type\":\"codeBlock\",\"attrs\":{\"language\":\"java\"},"
                 + "\"content\":[{\"type\":\"text\",\"text\":\"a < b && c\"}]}]}",
@@ -79,6 +79,20 @@ public final class TiptapCheck {
                 "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"h\","
                 + "\"marks\":[{\"type\":\"highlight\",\"attrs\":{\"color\":\"yellow\"}}]}]}]}",
                 "<p><mark style=\"background:yellow\">h</mark></p>\n", files);
+
+        eq("bare host names become https links",
+                "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"site\","
+                + "\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"chatanywhere.org/v1\",\"title\":\"站点\"}}]}]}]}",
+                "<p><a href=\"https://chatanywhere.org/v1\" title=\"站点\" target=\"_blank\" rel=\"noopener noreferrer\">site</a></p>\n", files);
+        eq("the editor's orange palette variable is resolved",
+                "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"o\","
+                + "\"marks\":[{\"type\":\"textStyle\",\"attrs\":{\"color\":\"var(--orangeColor)\"}}]}]}]}",
+                "<p><span style=\"color:#B45309;\">o</span></p>\n", files);
+        eq("runs of blank paragraphs collapse and edge blanks trim",
+                "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"},{\"type\":\"paragraph\"},"
+                + "{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]},{\"type\":\"paragraph\"},"
+                + "{\"type\":\"paragraph\"},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"b\"}]},{\"type\":\"paragraph\"}]}",
+                "<p>a</p>\n<p class=\"blank\"><br></p>\n<p>b</p>\n", files);
 
         // Hostile or odd input.
         eq("script text is escaped",
@@ -155,7 +169,7 @@ public final class TiptapCheck {
     private static void eq(String name, String json, String expected, Tiptap.Resolver files, boolean linkOnly) {
         String actual = Tiptap.toHtml(json, files);
         if (linkOnly) {
-            check(name, actual.startsWith("<p><a href=\"https://a.example/p?q=1&amp;r=&quot;2\">t</a></p>"));
+            check(name, actual.startsWith("<p><a href=\"https://a.example/p?q=1&amp;r=&quot;2\" target=\"_blank\" rel=\"noopener noreferrer\">t</a></p>"));
             return;
         }
         check(name, actual.equals(expected));

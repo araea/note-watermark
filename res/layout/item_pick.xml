@@ -5,12 +5,12 @@
     android:background="@drawable/pick_row_bg"
     android:foreground="?attr/selectableItemBackground"
     android:gravity="center_vertical"
-    android:minHeight="56dp"
+    android:minHeight="54dp"
     android:orientation="horizontal"
     android:paddingLeft="14dp"
-    android:paddingTop="9dp"
-    android:paddingRight="6dp"
-    android:paddingBottom="9dp">
+    android:paddingTop="7dp"
+    android:paddingRight="4dp"
+    android:paddingBottom="7dp">
 
     <LinearLayout
         android:layout_width="0dp"
@@ -31,7 +31,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="1dp"
-            android:maxLines="2" />
+            android:ellipsize="end"
+            android:maxLines="1" />
     </LinearLayout>
 
     <com.google.android.material.checkbox.MaterialCheckBox

@@ -58,8 +58,9 @@ STAGE=build/aliyun
 rm -rf "$STAGE" && mkdir -p "$STAGE"
 
 python3 - "$VERSION" "$CODE" "$TAG" "$SIZE" "$SHA" "$ASSET" "$FALLBACK" "$PAGE" "$PUBLISHED" "$NOTES" "$STAGE" <<'PY'
-import html, json, pathlib, re, sys
+import base64, html, json, pathlib, re, sys
 version, code, tag, size, sha, asset, fallback, page, published, notes_path, stage = sys.argv[1:12]
+wordmark_b64 = base64.b64encode(pathlib.Path('res/font/sujian_wordmark.ttf').read_bytes()).decode('ascii')
 size = int(size); code = int(code)
 md = pathlib.Path(notes_path).read_text(encoding='utf-8')
 manifest = {
@@ -137,16 +138,19 @@ page_html = f'''<!doctype html>
 <meta name="theme-color" content="#16120B" media="(prefers-color-scheme: dark)">
 <meta property="og:title" content="素笺 {esc(version)} · 国内下载">
 <meta property="og:description" content="ColorOS 便签与笔记的去水印、自定义水印与导出。">
+<meta name="description" content="素笺：ColorOS 便签与笔记的去水印、自定义水印与导出；离线笔记库索引、可展开的笔记库选择。">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="icon.svg" as="image" type="image/svg+xml">
 <title>素笺 {esc(version)} · 国内下载</title>
 <style>
+@font-face{{font-family:"Sujian Wordmark";src:url(data:font/ttf;base64,{wordmark_b64}) format("truetype");font-display:swap}}
 :root{{--bg:#F3EADB;--card:#FFFBF4;--paper:#EFE4D1;--ink:#211B12;--muted:#5A5041;--line:#D9CDBB;--primary:#74570A;--on:#FFFFFF;--pc:#FFE4A8;--opc:#2A1C00;--hero-well:#FFF3D2;--hero-muted:#5A4510;--jade:#3E6B53;--jade-soft:#C5ECD0}}
 @media (prefers-color-scheme:dark){{:root{{--bg:#16120B;--card:#30291F;--paper:#241F17;--ink:#F0E6D7;--muted:#CCC0AD;--line:#4F4639;--primary:#EBC46F;--on:#3F2C00;--pc:#5B4300;--opc:#FFE1A0;--hero-well:#4A3600;--hero-muted:#E3C98A;--jade:#AAD0B3;--jade-soft:#2A4E38}}}}
 *{{box-sizing:border-box}}html{{-webkit-text-size-adjust:100%}}body{{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 system-ui,-apple-system,"Noto Sans SC","PingFang SC",sans-serif}}
 main{{max-width:680px;margin:0 auto;padding:24px 16px 40px}}
 header{{display:flex;align-items:center;gap:14px;margin:0 4px 18px}}
 .logo{{width:60px;height:60px;border-radius:17px;flex:none;display:block;box-shadow:0 2px 6px rgba(80,55,10,.18)}}
-h1{{font:900 30px/1.1 "Noto Serif CJK SC","Noto Serif SC","Songti SC",serif;margin:0;letter-spacing:.03em}}
+h1{{font:400 35px/1.1 "Sujian Wordmark","Noto Serif CJK SC","Noto Serif SC","Songti SC",serif;margin:0;letter-spacing:.04em}}
 header p{{margin:4px 0 0;color:var(--muted);font-size:13px}}
 .card{{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:18px;margin-top:14px}}
 .hero{{background:var(--pc);color:var(--opc);border:0;padding:20px}}
@@ -171,7 +175,7 @@ footer{{margin-top:22px;color:var(--muted);font-size:12px;text-align:center}}
 </style>
 </head>
 <body><main>
-<header><img class="logo" src="icon.svg" width="60" height="60" alt="素笺"><div><h1>素笺</h1><p>ColorOS 便签与笔记 · 去水印、自定义水印与导出</p></div></header>
+<header><img class="logo" src="icon.svg" width="60" height="60" alt="素笺"><div><h1>素笺</h1><p>ColorOS 便签与笔记 · 去水印、自定义水印与离线导出</p></div></header>
 <section class="card hero"><div class="hero-top"><h2>素笺 {esc(version)}</h2><span class="tag">国内镜像</span></div><p>国内直连下载 · 已签名 · 与 GitHub 发布逐字节一致</p>
 <a class="btn" href="{esc(asset)}">下载 NoteWatermark {esc(version)}</a>
 <div class="meta"><span>{human}</span><span>{esc(date)} 发布</span><span>版本号 {code}</span></div>

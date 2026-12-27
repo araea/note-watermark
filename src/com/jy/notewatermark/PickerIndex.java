@@ -24,6 +24,8 @@ final class PickerIndex {
         final String key;
         /** Owned by {@link PickerSelection}: whether this row passes the current filter. */
         boolean visible = true;
+        /** Set by {@link PickerTree}: the notebook folder this note belongs to. */
+        PickerTree.Folder folderNode;
 
         Row(String id, String title, String folder, String meta, long updated,
             boolean encrypted, boolean recycled) {

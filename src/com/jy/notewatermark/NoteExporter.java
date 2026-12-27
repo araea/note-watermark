@@ -6,12 +6,14 @@ import android.database.sqlite.SQLiteDatabase;
 import android.net.Uri;
 import android.text.TextUtils;
 
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -164,7 +166,8 @@ final class NoteExporter {
                 ExportKit.Sink sink = ExportKit.openDownload(context, name);
                 Summary summary;
                 try {
-                    summary = writeArchive(context, db, sink.stream, notes, total);
+                    BufferedOutputStream buffered = new BufferedOutputStream(sink.stream, 64 * 1024);
+                    summary = writeArchive(context, db, buffered, notes, total);
                     sink.finish();
                 } catch (Throwable t) {
                     sink.abort();
@@ -373,6 +376,7 @@ final class NoteExporter {
         ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8);
         // Text compresses a little larger at level 1 and several times faster; media is stored.
         zip.setLevel(Deflater.BEST_SPEED);
+        List<ExportHtml.IndexEntry> indexEntries = new ArrayList<ExportHtml.IndexEntry>();
         try {
             // Keeps a stable 001, 002, … per category and makes names unique.
             Map<String, Integer> counters = new HashMap<String, Integer>();
@@ -397,9 +401,6 @@ final class NoteExporter {
                     batchEnd = Math.min(notes.size(), noteIndex + BODY_BATCH);
                     readBodyBatch(db, notes, batchStart, batchEnd, bodies);
                 }
-                Integer seen = perFolder.get(note.folder);
-                perFolder.put(note.folder, seen == null ? 1 : seen + 1);
-
                 Body body = bodies.get(note.id);
                 if (body != null) {
                     note.text = body.text;
@@ -408,24 +409,38 @@ final class NoteExporter {
                     readBody(db, note);
                 }
                 String title = displayTitle(note);
+                String folder = ExportKit.sanitize(note.folder);
+                Integer seen = perFolder.get(folder);
+                perFolder.put(folder, seen == null ? 1 : seen + 1);
                 ExportProgress.step(summary.exported, total, title);
-                Integer used = counters.get(note.folder);
+                Integer used = counters.get(folder);
                 int index = used == null ? 1 : used + 1;
-                counters.put(note.folder, index);
+                counters.put(folder, index);
 
                 String name = String.format(Locale.US, "%03d", index) + "_" + fileTitle(note);
-                String base = ExportKit.sanitize(note.folder) + "/" + name;
-                ExportKit.writeEntry(zip, base + ".txt", plainText(note).getBytes(StandardCharsets.UTF_8));
+                String base = folder + "/" + name;
+                ExportKit.writeEntry(zip, base + ".txt", plainText(note, folder).getBytes(StandardCharsets.UTF_8));
                 Map<String, String> files = new HashMap<String, String>();
                 summary.attachments += writeAttachments(context, zip, base + "_附件/", note, files);
+                boolean wroteHtml = false;
                 if (note.html.trim().length() > 0) {
                     String html = linkAttachments(note.html, name + "_附件/", files);
-                    ExportKit.writeEntry(zip, base + ".html", htmlDocument(note, html).getBytes(StandardCharsets.UTF_8));
+                    String document = ExportHtml.noteDocument(meta(note, folder), html,
+                            ExportHtml.indexHref(folder));
+                    ExportKit.writeEntry(zip, base + ".html", document.getBytes(StandardCharsets.UTF_8));
+                    wroteHtml = true;
                 }
+                indexEntries.add(new ExportHtml.IndexEntry(title, folder,
+                        ExportHtml.encodePath(base + (wroteHtml ? ".html" : ".txt")),
+                        note.updateTime, ExportKit.time(note.updateTime), ""));
                 summary.exported++;
                 ExportProgress.step(summary.exported, total, title);
             }
 
+            ExportKit.writeEntry(zip, "index.html", ExportHtml.archiveIndex("便签",
+                    ExportKit.time(System.currentTimeMillis()), perFolder, indexEntries,
+                    summary.encrypted, 0, summary.attachments, summary.cancelled)
+                    .getBytes(StandardCharsets.UTF_8));
             ExportKit.writeEntry(zip, "导出说明.txt",
                     readme(notes.size(), summary, perFolder).getBytes(StandardCharsets.UTF_8));
         } finally {
@@ -483,32 +498,27 @@ final class NoteExporter {
         return out.toString();
     }
 
-    private static String plainText(Note note) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("标题：").append(displayTitle(note)).append('\n');
-        sb.append("分类：").append(note.folder).append('\n');
-        sb.append("创建：").append(ExportKit.time(note.createTime)).append('\n');
-        sb.append("修改：").append(ExportKit.time(note.updateTime)).append('\n');
-        sb.append("标识：").append(note.id).append('\n');
-        sb.append("----------------------------------------\n\n");
-        sb.append(note.text);
-        return sb.toString();
+    private static ExportHtml.Meta meta(Note note, String folder) {
+        return new ExportHtml.Meta(displayTitle(note), "分类", folder,
+                Collections.<String>emptyList(), ExportKit.time(note.createTime),
+                ExportKit.time(note.updateTime));
     }
 
-    private static String htmlDocument(Note note, String body) {
-        return "<!DOCTYPE html>\n<html lang=\"zh\">\n<head>\n<meta charset=\"utf-8\">\n"
-                + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
-                + "<title>" + ExportKit.escape(displayTitle(note)) + "</title>\n"
-                + "<style>body{margin:24px auto;max-width:44em;padding:0 16px;"
-                + "font:16px/1.7 system-ui,sans-serif}img{max-width:100%}"
-                + ".h1{font-size:1.5em;font-weight:700}</style>\n</head>\n<body>\n"
-                + body + "\n</body>\n</html>\n";
+    private static String plainText(Note note, String folder) {
+        String body = ExportKit.normalizeBody(note.text);
+        StringBuilder sb = new StringBuilder(body.length() + 160);
+        sb.append("标题：").append(displayTitle(note)).append('\n');
+        sb.append("分类：").append(folder).append('\n');
+        sb.append("创建：").append(ExportKit.time(note.createTime)).append('\n');
+        sb.append("修改：").append(ExportKit.time(note.updateTime)).append('\n');
+        if (!body.isEmpty()) sb.append('\n').append(body);
+        return sb.toString();
     }
 
     private static String readme(int total, Summary summary, Map<String, Integer> perFolder) {
         StringBuilder sb = new StringBuilder();
-        sb.append("ColorOS 便签导出\n");
-        sb.append("================\n\n");
+        sb.append("素笺 · ColorOS 便签导出\n");
+        sb.append("========================================\n\n");
         sb.append("导出时间：").append(ExportKit.time(System.currentTimeMillis())).append('\n');
         sb.append("导出工具：素笺（note-watermark）\n\n");
         sb.append("便签总数：").append(total).append('\n');
@@ -521,15 +531,17 @@ final class NoteExporter {
             sb.append("状态：已取消（未写出的便签仍留在便签应用中）\n");
         }
         sb.append("附件文件：").append(summary.attachments).append('\n');
+        sb.append("\n浏览：双击 index.html，可按分类筛选并搜索全部已导出便签。\n");
         sb.append("\n分类：\n");
         for (Map.Entry<String, Integer> entry : perFolder.entrySet()) {
             sb.append("  ").append(entry.getKey()).append("  ")
                     .append(entry.getValue()).append(" 条\n");
         }
-        sb.append("\n每条便签的文件：\n");
-        sb.append("  .txt      纯文本，开头是标题、分类和时间\n");
-        sb.append("  .html     便签自带的富文本，用浏览器打开可保留排版\n");
-        sb.append("  _附件/    这条便签的图片等文件\n");
+        sb.append("\n压缩包内容：\n");
+        sb.append("  index.html  离线笔记库索引，可搜索、筛选与切换深浅色\n");
+        sb.append("  .html       排版精美的阅读页，含图片与返回索引的链接\n");
+        sb.append("  .txt        干净的纯文本，开头是标题、分类与时间\n");
+        sb.append("  _附件/      这条便签的图片等文件\n");
         return sb.toString();
     }
 

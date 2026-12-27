@@ -31,6 +31,9 @@ final class Tiptap {
             "#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\\([0-9., %]+\\)|[a-zA-Z]{3,20}");
     private static final Pattern SAFE_SIZE = Pattern.compile("[0-9.]+(?:px|em|rem|pt|%)");
     private static final Pattern SAFE_HREF = Pattern.compile("(?i)(?:https?:|mailto:|tel:)[^\\s<>]*");
+    private static final Pattern BARE_HREF = Pattern.compile(
+            "(?i)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,24}"
+            + "(?::[0-9]{1,5})?(?:[/?#][^\\s<>]*)?");
     /** Keys that name a thing rather than describe it; a card summary leaves them out. */
     private static final String[] HIDDEN_ATTRS = {
         "blockid", "attachid", "filepath", "src", "width", "height", "id", "uuid", "version",
@@ -47,7 +50,21 @@ final class Tiptap {
         Object root = Json.parse(json);
         StringBuilder out = new StringBuilder(json.length() + 256);
         new Renderer(out, resolver).node(root, 0);
-        return out.toString();
+        return tidy(out.toString());
+    }
+
+    /** Collapses runs of empty paragraphs and trims edge blanks without touching real lines. */
+    private static String tidy(String html) {
+        String blank = "<p class=\"blank\"><br></p>\n";
+        String result = html;
+        while (result.contains(blank + blank)) result = result.replace(blank + blank, blank);
+        while (result.startsWith(blank) && result.length() > blank.length()) {
+            result = result.substring(blank.length());
+        }
+        while (result.endsWith(blank) && result.length() > blank.length()) {
+            result = result.substring(0, result.length() - blank.length());
+        }
+        return result;
     }
 
     // ----------------------------------------------------------------- render
@@ -123,9 +140,9 @@ final class Tiptap {
                     out.append("<hr>\n");
                     break;
                 case "table":
-                    out.append("<table>\n");
+                    out.append("<div class=\"table-wrap\">\n<table>\n");
                     children(node, depth);
-                    out.append("</table>\n");
+                    out.append("</table>\n</div>\n");
                     break;
                 case "tableRow":
                     out.append("<tr>");
@@ -165,15 +182,16 @@ final class Tiptap {
         }
 
         private void paragraph(Map<String, Object> node, int depth) {
-            out.append("<p").append(alignment(node)).append(">");
             Object content = node.get("content");
-            if (content instanceof List && !((List<?>) content).isEmpty()) {
-                inline++;
-                children(node, depth);
-                inline--;
-            } else {
-                out.append("<br>");
+            boolean empty = !(content instanceof List) || ((List<?>) content).isEmpty();
+            if (empty) {
+                out.append("<p class=\"blank\">").append(alignment(node)).append("<br></p>\n");
+                return;
             }
+            out.append("<p").append(alignment(node)).append(">");
+            inline++;
+            children(node, depth);
+            inline--;
             out.append("</p>\n");
         }
 
@@ -212,7 +230,8 @@ final class Tiptap {
             }
             String alt = string(attrs.get("alt"));
             out.append("<p><img src=\"").append(attribute(source)).append("\" alt=\"")
-                    .append(attribute(alt.isEmpty() ? "图片" : alt)).append("\"></p>\n");
+                    .append(attribute(alt.isEmpty() ? "图片" : alt))
+                    .append("\" loading=\"lazy\" decoding=\"async\"></p>\n");
         }
 
         /** A mention of another note: a link to its page when it was exported, its title otherwise. */
@@ -256,13 +275,14 @@ final class Tiptap {
             List<String> lines = new ArrayList<String>();
             String title = firstText(attrs, TITLE_ATTRS);
             String link = firstText(attrs, new String[] { "url", "href", "link" });
-            if (!title.isEmpty() && SAFE_HREF.matcher(link).matches()) {
-                lines.add("<a href=\"" + attribute(link) + "\">" + ExportKit.escape(title) + "</a>");
+            String safe = safeHref(link);
+            if (!title.isEmpty() && safe != null) {
+                lines.add("<a href=\"" + attribute(safe) + "\">" + ExportKit.escape(title) + "</a>");
             } else if (!title.isEmpty()) {
                 lines.add(ExportKit.escape(title));
             }
-            if (!link.isEmpty() && !(title.length() > 0 && SAFE_HREF.matcher(link).matches())) {
-                lines.add(ExportKit.escape(link));
+            if (!link.isEmpty() && !(title.length() > 0 && safe != null)) {
+                lines.add(ExportKit.escape(safe != null ? safe : link));
             }
             for (Map.Entry<String, Object> entry : attrs.entrySet()) {
                 if (!(entry.getValue() instanceof String)) continue;
@@ -320,9 +340,12 @@ final class Tiptap {
                     wrap("<sup>", "</sup>", closing);
                     break;
                 case "link":
-                    String href = string(attrs.get("href"));
-                    if (SAFE_HREF.matcher(href).matches()) {
-                        wrap("<a href=\"" + attribute(href) + "\">", "</a>", closing);
+                    String href = safeHref(string(attrs.get("href")));
+                    if (href != null) {
+                        String title = string(attrs.get("title")).trim();
+                        wrap("<a href=\"" + attribute(href) + "\""
+                                + (title.isEmpty() ? "" : " title=\"" + attribute(title) + "\"")
+                                + " target=\"_blank\" rel=\"noopener noreferrer\">", "</a>", closing);
                     }
                     break;
                 case "highlight":
@@ -372,7 +395,18 @@ final class Tiptap {
 
     private static String safeColor(Object value) {
         String color = string(value).trim();
+        // The Notes editor stores its own palette as CSS variables; resolve the one
+        // colour the stock text palette actually uses so warm highlights survive.
+        if (color.equals("var(--orangeColor)")) return "#B45309";
         return SAFE_COLOR.matcher(color).matches() && !color.equalsIgnoreCase("inherit") ? color : null;
+    }
+
+    /** Accepts explicit safe schemes and bare host names, which the editor also writes. */
+    private static String safeHref(String value) {
+        String href = value == null ? "" : value.trim();
+        if (SAFE_HREF.matcher(href).matches()) return href;
+        if (BARE_HREF.matcher(href).matches()) return "https://" + href;
+        return null;
     }
 
     private static String math(Map<String, Object> node) {

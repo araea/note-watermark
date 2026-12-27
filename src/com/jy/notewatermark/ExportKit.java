@@ -174,6 +174,7 @@ final class ExportKit {
 
     /** Keeps names usable on Windows, Linux and macOS alike. */
     static String sanitize(String value) {
+        if (value == null) return UNTITLED;
         StringBuilder sb = new StringBuilder(value.length());
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);
@@ -184,11 +185,26 @@ final class ExportKit {
             }
         }
         String result = sb.toString().replaceAll("\\s+", " ").trim();
-        // A trailing dot or a reserved name would break the archive on Windows.
+        // A trailing dot and Windows device names would break the archive on Windows.
         while (result.endsWith(".")) {
             result = result.substring(0, result.length() - 1).trim();
         }
+        String upper = result.toUpperCase(Locale.ROOT);
+        if (upper.matches("CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]")) result = "_" + result;
         return result.length() > 0 ? result : UNTITLED;
+    }
+
+    /** Normalises line endings and drops trailing blank space from exported bodies. */
+    static String normalizeBody(String value) {
+        if (value == null) return "";
+        String text = value.replace("\r\n", "\n").replace('\r', '\n');
+        int end = text.length();
+        while (end > 0) {
+            char c = text.charAt(end - 1);
+            if (c == '\n' || c == ' ' || c == '\t') end--;
+            else break;
+        }
+        return text.substring(0, end);
     }
 
     static String fileTitle(String title) {

@@ -66,7 +66,7 @@ public final class DesignSmoke extends Instrumentation {
                     .remove("last_custom_text").remove("selected_mode")
                     .remove("selection_com.oplus.aipaper").remove("selection_com.coloros.note");
             for (String key : original.keySet()) {
-                if (key.startsWith("status_")) clear.remove(key);
+                if (key.startsWith("status_") || key.startsWith("picker_expanded_")) clear.remove(key);
             }
             clear.commit();
             checkPicker();
@@ -280,6 +280,9 @@ public final class DesignSmoke extends Instrumentation {
             dark = true;
             launch();
             capture("dark", STATUS_ACTIVE, true);
+            close();
+            capturePickerSnapshot("picker-dark");
+            launch();
             pinUpdate(0, 0, "");
             capture("dark-update", STATUS_ACTIVE, true);
             close();
@@ -357,7 +360,7 @@ public final class DesignSmoke extends Instrumentation {
         }
     }
 
-    /** The selection screen: it reads the list through the hook, searches, toggles a row and saves the range. */
+    /** The selection screen: tree folders, tri-state selection, search, expand-all and save. */
     private void checkPicker() throws Exception {
         Intent intent = new Intent().setClassName(getTargetContext(), "com.jy.notewatermark.PickerActivity")
                 .putExtra("package", "com.oplus.aipaper")
@@ -367,23 +370,22 @@ public final class DesignSmoke extends Instrumentation {
                         .setLaunchDisplayId(displayId).toBundle());
         try {
             waitForIdleSync();
-            int count = 0;
+            boolean loaded = false;
             for (int attempt = 0; attempt < 100; attempt++) {
-                final int[] loaded = { 0 };
+                final boolean[] state = { false, false };
                 onUi(() -> {
-                    android.widget.ListView list = (android.widget.ListView) field(picker, "list");
-                    loaded[0] = list.getAdapter() == null ? 0 : list.getAdapter().getCount();
+                    try {
+                        state[0] = (Boolean) field(picker, "loaded");
+                        state[1] = (Boolean) field(picker, "failed");
+                    } catch (Exception e) { throw new RuntimeException(e); }
                 });
-                count = loaded[0];
-                if (count > 0) break;
+                if (state[0] || state[1]) { loaded = state[0]; break; }
                 Thread.sleep(100);
             }
-            if (count == 0) {
-                boolean cold = false;
-                try { cold = (Boolean) field(picker, "failed"); } catch (Exception ignored) { }
-                if (cold) {
-                    final boolean[] state = { false };
-                    onUi(() -> {
+            if (!loaded) {
+                final boolean[] cold = { false };
+                onUi(() -> {
+                    try {
                         View retry = (View) field(picker, "retry");
                         View open = (View) field(picker, "open");
                         String message = ((TextView) field(picker, "empty")).getText().toString();
@@ -391,69 +393,311 @@ public final class DesignSmoke extends Instrumentation {
                                 && open.getVisibility() == View.VISIBLE
                                 && !message.isEmpty(),
                                 "a cold notes app gets a clear retry / open-app state in the picker");
-                        state[0] = true;
-                    });
-                    check(state[0], "the picker explains why the list is not available yet");
-                    return;
-                }
+                        cold[0] = true;
+                    } catch (Exception e) { throw new RuntimeException(e); }
+                });
+                check(cold[0], "the picker explains why the list is not available yet");
+                return;
             }
-            check(count > 0, "the picker lists the notes the app exports");
-            final int total = count;
-            final int[] selectableTotal = { 0 };
+
+            final int[] snapshot = new int[5]; // total, selectable, rows, roots, folders
             onUi(() -> {
-                android.widget.ListView list = (android.widget.ListView) field(picker, "list");
-                relayout(picker.getWindow().getDecorView());
-                Object ui = field(picker, "ui");
-                write("picker-light", picker.getWindow().getDecorView(), (Integer) field(ui, "page"));
-                java.util.Set<String> selected = (java.util.Set<String>) field(picker, "selected");
-                int selectedNow = selected.size();
-                // Encrypted notes are never selectable; everything selectable starts checked.
-                Object index = field(picker, "index");
-                int selectable = 0;
                 try {
+                    relayout(picker.getWindow().getDecorView());
+                    Object index = field(picker, "index");
+                    Object tree = field(picker, "tree");
                     java.lang.reflect.Method allMethod = index.getClass().getDeclaredMethod("all");
                     allMethod.setAccessible(true);
                     java.util.List<?> all = (java.util.List<?>) allMethod.invoke(index);
+                    snapshot[0] = all.size();
+                    int selectable = 0;
                     for (Object item : all) {
                         if (!(Boolean) field(item, "encrypted")) selectable++;
                     }
-                } catch (Exception reflection) {
-                    throw new RuntimeException(reflection);
-                }
-                selectableTotal[0] = selectable;
-                check(selectedNow == selectable, "opening the picker with no saved range checks every selectable note ("
-                        + selectedNow + " / " + selectable + " of " + total + ")");
-                View row = list.getAdapter().getView(0, null, list);
-                row.performClick();
-                int after = ((java.util.Set<String>) field(picker, "selected")).size();
-                check(after == selectable - 1, "tapping a row toggles its selection");
-                EditText search = (EditText) field(picker, "search");
-                search.setText("no-such-note-zzz");
+                    snapshot[1] = selectable;
+                    snapshot[2] = adapterCount(picker);
+                    snapshot[3] = ((java.util.List<?>) field(tree, "roots")).size();
+                    snapshot[4] = ((java.util.List<?>) field(tree, "folders")).size();
+                    java.util.Set<String> selected = (java.util.Set<String>) field(picker, "selected");
+                    check(selected.size() == selectable,
+                            "opening the picker with no saved range checks every selectable note ("
+                                    + selected.size() + " / " + selectable + " of " + snapshot[0] + ")");
+                    check(snapshot[2] == snapshot[3],
+                            "every notebook starts collapsed as one folder row (" + snapshot[2] + " rows, "
+                                    + snapshot[3] + " top-level notebooks)");
+                    java.util.List<?> entries = (java.util.List<?>) field(picker, "entries");
+                    for (Object entry : entries) {
+                        check(((Integer) field(entry, "type")) == 0, "collapsed rows are folder headers");
+                    }
+                    check(snapshot[4] > 0, "notebooks are grouped into a tree");
+                } catch (Exception error) { throw new RuntimeException(error); }
+            });
+
+            // Expand all then collapse all via the summary icon action.
+            onUi(() -> {
+                try {
+                    View expand = (View) field(picker, "expandAll");
+                    check(expand.getVisibility() == View.VISIBLE, "expand-all action is available");
+                    expand.performClick();
+                    relayout(picker.getWindow().getDecorView());
+                    check(adapterCount(picker) == snapshot[4] + snapshot[0],
+                            "expand all reveals every notebook and note row");
+                    expand.performClick();
+                    relayout(picker.getWindow().getDecorView());
+                    check(adapterCount(picker) == snapshot[3], "collapse all returns to notebook headers");
+                } catch (Exception error) { throw new RuntimeException(error); }
+            });
+            Thread.sleep(160);
+            waitForIdleSync();
+            onUi(() -> {
+                try {
+                    relayout(picker.getWindow().getDecorView());
+                    View reveal = recyclerRow(picker, 0);
+                    check(reveal != null, "the first notebook header is on screen");
+                    if (reveal != null) reveal.performClick();
+                    relayout(picker.getWindow().getDecorView());
+                    check(adapterCount(picker) > snapshot[3], "tapping a folder expands it");
+                    Object tree = field(picker, "tree");
+                    Object root = ((java.util.List<?>) field(tree, "roots")).get(0);
+                    check(((Integer) field(root, "chosen")) > 0, "folder header counts selected notes");
+                } catch (Exception error) { throw new RuntimeException(error); }
+            });
+            Thread.sleep(320);
+            waitForIdleSync();
+            onUi(() -> {
+                try {
+                    relayout(picker.getWindow().getDecorView());
+                    View header = recyclerRow(picker, 0);
+                    check(header != null, "expanded folder header is still attached");
+                    if (header != null) header.performClick();
+                    check(adapterCount(picker) == snapshot[3], "tapping an expanded folder collapses its subtree");
+                } catch (Exception error) { throw new RuntimeException(error); }
+            });
+            waitForIdleSync();
+            onUi(() -> {
+                try {
+                    relayout(picker.getWindow().getDecorView());
+                    View header = recyclerRow(picker, 0);
+                    if (header != null) header.performClick();
+                    relayout(picker.getWindow().getDecorView());
+                    check(adapterCount(picker) > snapshot[3], "re-expanding restores the folder subtree");
+                } catch (Exception error) { throw new RuntimeException(error); }
+            });
+            Thread.sleep(320);
+            waitForIdleSync();
+
+            final int[] expandedRows = { 0 };
+            onUi(() -> {
+                try {
+                    relayout(picker.getWindow().getDecorView());
+                    expandedRows[0] = adapterCount(picker);
+                    Object tree = field(picker, "tree");
+                    Object root = ((java.util.List<?>) field(tree, "roots")).get(0);
+                    int before = ((java.util.Set<String>) field(picker, "selected")).size();
+                    int selectable = (Integer) field(root, "selectable");
+                    View row = recyclerRow(picker, 0);
+                    View checkView = row.findViewById(picker.getResources().getIdentifier(
+                            "pickFolderCheck", "id", "com.jy.notewatermark"));
+                    checkView.performClick();
+                    int after = ((java.util.Set<String>) field(picker, "selected")).size();
+                    check(after == before - selectable,
+                            "folder checkbox clears its whole subtree (" + before + " -> " + after + ")");
+                    check(((Integer) field(root, "chosen")) == 0, "folder counter reaches zero");
+                } catch (Exception error) { throw new RuntimeException(error); }
             });
             Thread.sleep(180);
+            waitForIdleSync();
             onUi(() -> {
-                android.widget.ListView list = (android.widget.ListView) field(picker, "list");
-                check(list.getAdapter().getCount() == 0, "a query with no match empties the list");
-                EditText search = (EditText) field(picker, "search");
-                search.setText("");
+                try {
+                    relayout(picker.getWindow().getDecorView());
+                    Object tree = field(picker, "tree");
+                    Object root = ((java.util.List<?>) field(tree, "roots")).get(0);
+                    int before = ((java.util.Set<String>) field(picker, "selected")).size() + (Integer) field(root, "selectable");
+                    View row = recyclerRow(picker, 0);
+                    View checkView = row == null ? null : row.findViewById(picker.getResources().getIdentifier(
+                            "pickFolderCheck", "id", "com.jy.notewatermark"));
+                    check(checkView != null, "folder checkbox survives its state change");
+                    if (checkView != null) checkView.performClick();
+                    check(((java.util.Set<String>) field(picker, "selected")).size() == before,
+                            "clicking the empty folder checkbox selects it again");
+                } catch (Exception error) { throw new RuntimeException(error); }
             });
             Thread.sleep(180);
+            waitForIdleSync();
+
+            // Find the first selectable note revealed under the expanded notebook, tap it off.
+            final int[] notePosition = { -1 };
             onUi(() -> {
-                android.widget.ListView list = (android.widget.ListView) field(picker, "list");
-                check(list.getAdapter().getCount() == total, "clearing the query restores every row");
-                View done = (View) field(picker, "done");
-                check(done.getHeight() >= Math.round(48 * picker.getResources().getDisplayMetrics().density),
-                        "picker done target >= 48dp");
-                done.performClick();
+                try {
+                    java.util.List<?> entries = (java.util.List<?>) field(picker, "entries");
+                    for (int i = 1; i < entries.size(); i++) {
+                        Object entry = entries.get(i);
+                        if (((Integer) field(entry, "type")) == 0) break; // only direct note rows of the first folder
+                        Object note = field(entry, "note");
+                        if (!(Boolean) field(note, "encrypted")) { notePosition[0] = i; break; }
+                    }
+                    if (notePosition[0] < 0) {
+                        for (int i = 1; i < entries.size(); i++) {
+                            Object entry = entries.get(i);
+                            if (((Integer) field(entry, "type")) == 1
+                                    && !(Boolean) field(field(entry, "note"), "encrypted")) {
+                                notePosition[0] = i;
+                                break;
+                            }
+                        }
+                    }
+                    check(notePosition[0] >= 0, "the expanded notebook reveals a selectable note");
+                    if (notePosition[0] >= 0) {
+                        Object rv = field(picker, "list");
+                        rv.getClass().getMethod("scrollToPosition", int.class).invoke(rv, notePosition[0]);
+                    }
+                } catch (Exception error) { throw new RuntimeException(error); }
             });
+            Thread.sleep(160);
+            waitForIdleSync();
+            final int[] beforeNote = { 0 };
+            onUi(() -> {
+                try {
+                    relayout(picker.getWindow().getDecorView());
+                    Object rv = field(picker, "list");
+                    Object holder = rv.getClass().getMethod("findViewHolderForAdapterPosition", int.class)
+                            .invoke(rv, notePosition[0]);
+                    View row = holder == null ? null : (View) holder.getClass().getField("itemView").get(holder);
+                    check(row != null, "the note row is attached after scrolling");
+                    if (row != null) {
+                        beforeNote[0] = ((java.util.Set<String>) field(picker, "selected")).size();
+                        row.performClick();
+                        int after = ((java.util.Set<String>) field(picker, "selected")).size();
+                        check(after == beforeNote[0] - 1, "tapping a note row toggles its selection");
+                    }
+                } catch (Exception error) { throw new RuntimeException(error); }
+            });
+            Thread.sleep(220);
+            waitForIdleSync();
+            onUi(() -> {
+                try {
+                    relayout(picker.getWindow().getDecorView());
+                    Object tree = field(picker, "tree");
+                    Object root = ((java.util.List<?>) field(tree, "roots")).get(0);
+                    check((Integer) field(root, "chosen") == (Integer) field(root, "selectable") - 1,
+                            "the folder header count follows the note toggle");
+                    View folderRow = recyclerRow(picker, 0);
+                    check(folderRow != null && ((TextView) folderRow.findViewById(picker.getResources()
+                            .getIdentifier("pickFolderMeta", "id", "com.jy.notewatermark")))
+                            .getText().toString().contains("已选"),
+                            "the folder header paints the partial selection after one frame");
+                    Object ui = field(picker, "ui");
+                    write("picker-light", picker.getWindow().getDecorView(), (Integer) field(ui, "page"));
+                } catch (Exception error) { throw new RuntimeException(error); }
+            });
+            Thread.sleep(160);
+            waitForIdleSync();
+
+            onUi(() -> {
+                try {
+                    EditText search = (EditText) field(picker, "search");
+                    search.setText("no-such-note-zzz");
+                } catch (Exception error) { throw new RuntimeException(error); }
+            });
+            Thread.sleep(220);
+            waitForIdleSync();
+            onUi(() -> {
+                try {
+                    check(adapterCount(picker) == 0 && ((java.util.List<?>) field(picker, "entries")).isEmpty(),
+                            "a query with no match empties the tree");
+                    EditText search = (EditText) field(picker, "search");
+                    search.setText("");
+                } catch (Exception error) { throw new RuntimeException(error); }
+            });
+            Thread.sleep(220);
+            waitForIdleSync();
+            final int[] searchCollapsedRows = { 0 };
+            onUi(() -> {
+                try {
+                    relayout(picker.getWindow().getDecorView());
+                    check(adapterCount(picker) == expandedRows[0],
+                            "clearing the query restores the expanded rows (" + adapterCount(picker) + ")");
+                    Object parent = field(picker, "tree");
+                    check(((java.util.List<?>) field(parent, "folders")).size() == snapshot[4],
+                            "notebook hierarchy is unchanged after searching");
+                    View done = (View) field(picker, "done");
+                    check(done.getHeight() >= Math.round(48 * picker.getResources().getDisplayMetrics().density),
+                            "picker done target >= 48dp");
+                    done.performClick();
+                } catch (Exception error) { throw new RuntimeException(error); }
+            });
+            waitForIdleSync();
             String saved = preferences.getString("selection_com.oplus.aipaper", "");
-            check(!saved.isEmpty() && saved.split("\\n").length == selectableTotal[0] - 1,
-                    "finishing the picker saves the selected range");
+            check(!saved.isEmpty() && saved.split("\n").length == snapshot[1] - 1,
+                    "finishing the picker saves the selected range (" + saved.split("\n").length + " / "
+                            + (snapshot[1] - 1) + ")");
             preferences.edit().remove("selection_com.oplus.aipaper").commit();
         } finally {
             onUi(() -> picker.finish());
             waitForIdleSync();
         }
+    }
+
+    /** Opens the picker on the live list just long enough to capture a review screenshot. */
+    private void capturePickerSnapshot(String name) throws Exception {
+        preferences.edit().remove("picker_expanded_com.oplus.aipaper").commit();
+        Intent intent = new Intent().setClassName(getTargetContext(), "com.jy.notewatermark.PickerActivity")
+                .putExtra("package", "com.oplus.aipaper")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Activity picker = displayId < 0 ? startActivitySync(intent)
+                : startActivitySync(intent, android.app.ActivityOptions.makeBasic()
+                        .setLaunchDisplayId(displayId).toBundle());
+        try {
+            waitForIdleSync();
+            boolean loaded = false;
+            for (int attempt = 0; attempt < 80; attempt++) {
+                final boolean[] state = { false, false };
+                onUi(() -> {
+                    try {
+                        state[0] = (Boolean) field(picker, "loaded");
+                        state[1] = (Boolean) field(picker, "failed");
+                    } catch (Exception error) { throw new RuntimeException(error); }
+                });
+                if (state[0] || state[1]) { loaded = state[0]; break; }
+                Thread.sleep(100);
+            }
+            if (!loaded) return;
+            onUi(() -> {
+                try {
+                    relayout(picker.getWindow().getDecorView());
+                    View row = recyclerRow(picker, 0);
+                    if (row != null) row.performClick();
+                } catch (Exception error) { throw new RuntimeException(error); }
+            });
+            Thread.sleep(800);
+            waitForIdleSync();
+            onUi(() -> {
+                try {
+                    View decor = picker.getWindow().getDecorView();
+                    if (decor.getWidth() <= 0 || decor.getHeight() <= 0) {
+                        relayout(decor);
+                    }
+                    Object ui = field(picker, "ui");
+                    write(name, decor, (Integer) field(ui, "page"));
+                } catch (Exception error) { throw new RuntimeException(error); }
+            });
+        } finally {
+            onUi(() -> picker.finish());
+            waitForIdleSync();
+        }
+    }
+
+    private static int adapterCount(Activity picker) throws Exception {
+        Object rv = field(picker, "list");
+        Object adapter = rv.getClass().getMethod("getAdapter").invoke(rv);
+        return adapter == null ? 0 : (Integer) adapter.getClass().getMethod("getItemCount").invoke(adapter);
+    }
+
+    private static View recyclerRow(Activity picker, int position) throws Exception {
+        Object rv = field(picker, "list");
+        Object holder = rv.getClass().getMethod("findViewHolderForAdapterPosition", int.class)
+                .invoke(rv, position);
+        return holder == null ? null : (View) holder.getClass().getField("itemView").get(holder);
     }
 
     private void launch() {

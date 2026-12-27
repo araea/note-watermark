@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.net.Uri;
 import android.text.TextUtils;
 
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -144,6 +145,7 @@ final class PaperExporter {
         try {
             Map<String, Notebook> notebooks = readNotebooks(db);
             Map<String, List<String>> tags = readTags(db);
+            Map<String, Set<String>> thumbnails = readThumbnails(db);
             List<Note> notes = readNotes(db, notebooks, selected);
             int total = 0;
             for (Note note : notes) {
@@ -157,7 +159,8 @@ final class PaperExporter {
                 ExportKit.Sink sink = ExportKit.openDownload(context, name);
                 Summary summary;
                 try {
-                    summary = writeArchive(context, db, sink.stream, notes, notebooks, tags);
+                    BufferedOutputStream buffered = new BufferedOutputStream(sink.stream, 64 * 1024);
+                    summary = writeArchive(context, db, buffered, notes, notebooks, tags, thumbnails);
                     sink.finish();
                 } catch (Throwable t) {
                     sink.abort();
@@ -239,6 +242,36 @@ final class PaperExporter {
             }
         } catch (Throwable ignored) {
             // exported without tags
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        return result;
+    }
+
+    /**
+     * Share-preview thumbnails the app generates for every note are not part of the
+     * note; leaving them out keeps the archive focused on real attachments and much
+     * smaller. When the table is absent, nothing is filtered.
+     */
+    private static Map<String, Set<String>> readThumbnails(SQLiteDatabase db) {
+        Map<String, Set<String>> result = new HashMap<String, Set<String>>();
+        Cursor cursor = null;
+        try {
+            cursor = db.rawQuery("SELECT note_id, file_name FROM attachments"
+                    + " WHERE scene = 'thumbnail'", null);
+            while (cursor.moveToNext()) {
+                String note = cursor.getString(0);
+                String file = cursor.getString(1);
+                if (TextUtils.isEmpty(note) || TextUtils.isEmpty(file)) continue;
+                Set<String> files = result.get(note);
+                if (files == null) {
+                    files = new HashSet<String>();
+                    result.put(note, files);
+                }
+                files.add(file);
+            }
+        } catch (Throwable ignored) {
+            // Older databases have no attachments table: keep every file under the note.
         } finally {
             if (cursor != null) cursor.close();
         }
@@ -370,8 +403,8 @@ final class PaperExporter {
     }
 
     private static Summary writeArchive(Context context, SQLiteDatabase db, OutputStream out,
-            List<Note> notes, Map<String, Notebook> notebooks, Map<String, List<String>> tags)
-            throws Exception {
+            List<Note> notes, Map<String, Notebook> notebooks, Map<String, List<String>> tags,
+            Map<String, Set<String>> thumbnails) throws Exception {
         Summary summary = new Summary();
         Map<String, Integer> perDirectory = new LinkedHashMap<String, Integer>();
         for (Notebook notebook : notebooks.values()) {
@@ -408,6 +441,7 @@ final class PaperExporter {
         // Pass two: write them, reading bodies in batches of slots.
         ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8);
         zip.setLevel(Deflater.BEST_SPEED);
+        List<ExportHtml.IndexEntry> indexEntries = new ArrayList<ExportHtml.IndexEntry>();
         try {
             ClassLoader loader = context.getClassLoader();
             byte[] buffer = new byte[64 * 1024];
@@ -428,19 +462,21 @@ final class PaperExporter {
                 }
                 Note note = slot.note;
                 Body body = bodies.get(note.id);
-                String text = body != null ? body.text
-                        : new String(readColumn(db, "plain_text", note.id), StandardCharsets.UTF_8);
+                String text = ExportKit.normalizeBody(body != null ? body.text
+                        : new String(readColumn(db, "plain_text", note.id), StandardCharsets.UTF_8));
                 String title = displayTitle(note, text);
                 ExportProgress.step(summary.exported, total, title);
                 byte[] documentBytes = body != null ? body.document
                         : readColumn(db, "tiptap_json", note.id);
                 String document = decode(documentBytes, loader);
                 String base = slot.directory + "/" + slot.name;
+                List<String> noteTags = tags.get(note.id);
 
                 ExportKit.writeEntry(zip, base + ".txt",
-                        plainText(note, slot.directory, tags.get(note.id), text).getBytes(StandardCharsets.UTF_8));
+                        plainText(note, slot.directory, noteTags, text).getBytes(StandardCharsets.UTF_8));
                 Map<String, String> files = new HashMap<String, String>();
-                summary.attachments += writeAttachments(context, zip, base + "_附件/", note, files, buffer);
+                summary.attachments += writeAttachments(context, zip, base + "_附件/", note, files, buffer,
+                        thumbnails.get(note.id));
 
                 String html = null;
                 if (document != null) {
@@ -454,10 +490,20 @@ final class PaperExporter {
                     html = fromPlainText(text);
                     summary.plainOnly++;
                 }
+                boolean wroteHtml = false;
                 if (html != null) {
-                    ExportKit.writeEntry(zip, base + ".html",
-                            htmlDocument(note, text, html).getBytes(StandardCharsets.UTF_8));
+                    ExportHtml.Meta meta = new ExportHtml.Meta(title, "笔记库",
+                            slot.directory.replace("/", " / "), noteTags,
+                            ExportKit.time(note.createTime), ExportKit.time(note.updateTime));
+                    ExportKit.writeEntry(zip, base + ".html", ExportHtml.noteDocument(
+                            meta, html, ExportHtml.indexHref(slot.directory))
+                            .getBytes(StandardCharsets.UTF_8));
+                    wroteHtml = true;
                 }
+                indexEntries.add(new ExportHtml.IndexEntry(title, slot.directory,
+                        ExportHtml.encodePath(base + (wroteHtml ? ".html" : ".txt")),
+                        note.updateTime, ExportKit.time(note.updateTime),
+                        noteTags == null ? "" : TextUtils.join("、", noteTags)));
                 summary.exported++;
                 ExportProgress.step(summary.exported, total, title);
             }
@@ -465,6 +511,10 @@ final class PaperExporter {
             for (Integer count : perDirectory.values()) {
                 if (count > 0) summary.notebooksUsed++;
             }
+            ExportKit.writeEntry(zip, "index.html", ExportHtml.archiveIndex("笔记",
+                    ExportKit.time(System.currentTimeMillis()), perDirectory, indexEntries,
+                    summary.encrypted, summary.plainOnly, summary.attachments, summary.cancelled)
+                    .getBytes(StandardCharsets.UTF_8));
             ExportKit.writeEntry(zip, "导出说明.txt",
                     readme(summary, perDirectory).getBytes(StandardCharsets.UTF_8));
         } finally {
@@ -582,7 +632,8 @@ final class PaperExporter {
      * which is what a picture in the document refers to.
      */
     private static int writeAttachments(Context context, ZipOutputStream zip, String prefix,
-            Note note, Map<String, String> byKey, byte[] buffer) throws Exception {
+            Note note, Map<String, String> byKey, byte[] buffer, Set<String> thumbnails)
+            throws Exception {
         File[] files = new File(new File(context.getFilesDir(), NOTES_DIR), note.id).listFiles();
         if (files == null) {
             return 0;
@@ -590,6 +641,9 @@ final class PaperExporter {
         int count = 0;
         for (File file : files) {
             if (!file.isFile() || file.length() == 0) {
+                continue;
+            }
+            if (thumbnails != null && thumbnails.contains(file.getName())) {
                 continue;
             }
             String entry = ExportKit.sanitize(file.getName());
@@ -654,48 +708,36 @@ final class PaperExporter {
     // ------------------------------------------------------------- documents
 
     private static String plainText(Note note, String directory, List<String> tags, String text) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("标题：").append(displayTitle(note, text)).append('\n');
+        String body = ExportKit.normalizeBody(text);
+        StringBuilder sb = new StringBuilder(body.length() + 160);
+        sb.append("标题：").append(displayTitle(note, body)).append('\n');
         sb.append("笔记库：").append(directory).append('\n');
         if (tags != null && !tags.isEmpty()) {
             sb.append("标签：").append(TextUtils.join("、", tags)).append('\n');
         }
         sb.append("创建：").append(ExportKit.time(note.createTime)).append('\n');
         sb.append("修改：").append(ExportKit.time(note.updateTime)).append('\n');
-        sb.append("标识：").append(note.id).append('\n');
-        sb.append("----------------------------------------\n\n");
-        sb.append(text);
+        if (!body.isEmpty()) sb.append('\n').append(body);
         return sb.toString();
     }
 
     private static String fromPlainText(String text) {
         StringBuilder sb = new StringBuilder();
-        for (String line : text.split("\n", -1)) {
-            sb.append("<p>").append(line.isEmpty() ? "<br>" : ExportKit.escape(line)).append("</p>\n");
+        String[] lines = ExportKit.normalizeBody(text).split("\n", -1);
+        boolean previousBlank = false;
+        for (String line : lines) {
+            boolean blank = line.isEmpty();
+            if (blank && previousBlank) continue;
+            sb.append("<p>").append(blank ? "<br>" : ExportKit.escape(line)).append("</p>\n");
+            previousBlank = blank;
         }
         return sb.toString();
     }
 
-    private static String htmlDocument(Note note, String text, String body) {
-        return "<!DOCTYPE html>\n<html lang=\"zh\">\n<head>\n<meta charset=\"utf-8\">\n"
-                + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
-                + "<title>" + ExportKit.escape(displayTitle(note, text)) + "</title>\n"
-                + "<style>body{margin:24px auto;max-width:44em;padding:0 16px;"
-                + "font:16px/1.7 system-ui,sans-serif}img{max-width:100%}"
-                + "table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:4px 8px}"
-                + "pre{overflow:auto;background:#f4f4f4;padding:8px}blockquote{margin:0;"
-                + "padding-left:12px;border-left:3px solid #bbb;color:#555}"
-                + "ul.tasks{list-style:none;padding-left:0}.card{margin:8px 0;padding:8px 12px;"
-                + "background:#f4f4f4;border-radius:8px}span.card{margin:0 2px;padding:0 6px}"
-                + ".missing{color:#888}.ref{color:#1a5fb4}</style>\n</head>\n<body>\n"
-                + "<h1>" + ExportKit.escape(displayTitle(note, text)) + "</h1>\n"
-                + body + "\n</body>\n</html>\n";
-    }
-
     private static String readme(Summary summary, Map<String, Integer> perDirectory) {
         StringBuilder sb = new StringBuilder();
-        sb.append("ColorOS 笔记导出\n");
-        sb.append("================\n\n");
+        sb.append("素笺 · ColorOS 笔记导出\n");
+        sb.append("========================================\n\n");
         sb.append("导出时间：").append(ExportKit.time(System.currentTimeMillis())).append('\n');
         sb.append("导出工具：素笺（note-watermark）\n\n");
         sb.append("已导出：").append(summary.exported).append(" 条\n");
@@ -711,15 +753,18 @@ final class PaperExporter {
             sb.append("状态：已取消（未写出的笔记仍留在笔记应用中）\n");
         }
         sb.append("附件文件：").append(summary.attachments).append('\n');
+        sb.append("\n浏览：双击 index.html，可按笔记库筛选、搜索全部已导出笔记并切换深浅色。\n");
         sb.append("\n笔记库：\n");
         for (Map.Entry<String, Integer> entry : perDirectory.entrySet()) {
+            if (entry.getValue() <= 0) continue;
             sb.append("  ").append(entry.getKey()).append("  ")
                     .append(entry.getValue()).append(" 条\n");
         }
-        sb.append("\n每条笔记的文件：\n");
-        sb.append("  .txt      纯文本，开头是标题、笔记库、标签和时间\n");
-        sb.append("  .html     带排版和图片的页面，用浏览器打开\n");
-        sb.append("  _附件/    这条笔记的图片等文件\n");
+        sb.append("\n压缩包内容：\n");
+        sb.append("  index.html  离线笔记库索引，可搜索、筛选与切换深浅色\n");
+        sb.append("  .html       带排版和图片的阅读页，附返回索引的链接\n");
+        sb.append("  .txt        干净的纯文本，开头是标题、笔记库、标签和时间\n");
+        sb.append("  _附件/      这条笔记的图片等文件\n");
         return sb.toString();
     }
 

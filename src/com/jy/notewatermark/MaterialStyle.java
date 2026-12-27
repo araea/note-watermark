@@ -120,6 +120,12 @@ final class MaterialStyle {
         TransitionManager.beginDelayedTransition(group, change);
     }
 
+    /** The theme's default spatial spring, for small state changes outside a Transition. */
+    TimeInterpolator expressive() {
+        return spring(com.google.android.material.R.attr.motionSpringDefaultSpatial,
+                com.google.android.material.R.style.Motion_Material3_Spring_Expressive_Default_Spatial);
+    }
+
     private Spring spring(int attr, int fallback) {
         SpringForce force = MotionUtils.resolveThemeSpringForce(activity, attr, fallback);
         return new Spring(force.getStiffness(), force.getDampingRatio());
