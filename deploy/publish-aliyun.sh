@@ -122,7 +122,9 @@ def md_to_html(text):
 kb = size / 1024.0
 human = f'{kb/1024:.2f} MB' if kb >= 1024 else f'{kb:.0f} KB'
 date = published[:10]
-body = md_to_html(md)
+# The card already carries the version heading; drop the note's own first heading.
+md_body = re.sub(r'^\s*#+[^\n]*\n+', '', md, count=1) if md.lstrip().startswith('#') else md
+body = md_to_html(md_body)
 pathlib.Path(stage, 'icon.svg').write_text(
     pathlib.Path('artwork/icon.svg').read_text(encoding='utf-8'), encoding='utf-8')
 page_html = f'''<!doctype html>
