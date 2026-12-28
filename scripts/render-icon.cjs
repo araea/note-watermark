@@ -1,24 +1,10 @@
-// Optional artwork export; requires puppeteer-core and a Chromium executable.
-const fs = require('node:fs');
+// Export the marketplace PNG (512×512, transparent rounded corners) from artwork/icon.svg.
+// Requires rsvg-convert (librsvg) on PATH; no npm dependencies.
+const { execFileSync } = require('node:child_process');
 const path = require('node:path');
-const puppeteer = require('puppeteer-core');
 const root = path.resolve(__dirname, '..');
-const chromium = process.env.CHROMIUM || (process.env.PATH || '').split(path.delimiter)
-  .map(dir => path.join(dir, 'chromium-browser')).find(file => fs.existsSync(file));
-if (!chromium) throw new Error('Set CHROMIUM to your Chromium executable path');
-(async () => {
-  const browser = await puppeteer.launch({
-    executablePath: chromium,
-    headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage'],
-  });
-  try {
-    const page = await browser.newPage();
-    await page.setViewport({ width: 512, height: 512, deviceScaleFactor: 1 });
-    const svg = fs.readFileSync(path.join(root, 'artwork/icon.svg'), 'utf8');
-    await page.setContent('<style>html,body{margin:0;background:transparent}</style>' + svg);
-    await page.screenshot({ path: path.join(root, 'marketplace/ic_launcher.png'), omitBackground: true });
-  } finally {
-    await browser.close();
-  }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+execFileSync('rsvg-convert', [
+  '-w', '512', '-h', '512',
+  '-o', path.join(root, 'marketplace/ic_launcher.png'),
+  path.join(root, 'artwork/icon.svg'),
+], { stdio: 'inherit' });
