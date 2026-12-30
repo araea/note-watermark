@@ -31,7 +31,7 @@ esac
 CODE=$(sed -n "s/.*versionCode \([0-9][0-9]*\).*/\1/p" "$GRADLE")
 VERSION=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" "$GRADLE")
 TAG="$CODE-$VERSION"
-NOTES="$MP/CHANGELOG-$VERSION.md"
+NOTES="$ROOT/README.md"
 
 if [ -z "$CODE" ] || [ -z "$VERSION" ]; then
   echo "cannot read versionCode/versionName from $GRADLE"

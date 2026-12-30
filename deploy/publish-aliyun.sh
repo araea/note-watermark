@@ -4,7 +4,8 @@
 #
 #   sh deploy/publish-aliyun.sh [apk] [--skip-github-check]
 set -euo pipefail
-cd "$(dirname "$0")/.."
+ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
 
 HOST="${NOTE_WATERMARK_SSH_HOST:-bot}"
 BASE="https://120.26.241.127/note-watermark"
@@ -27,7 +28,7 @@ skip_github=${skip_github:-0}
 CODE=$(sed -n "s/.*versionCode \([0-9][0-9]*\).*/\1/p" build.gradle)
 VERSION=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" build.gradle)
 TAG="$CODE-$VERSION"
-NOTES="marketplace/CHANGELOG-$VERSION.md"
+NOTES="$ROOT/README.md"
 ASSET="NoteWatermark-$VERSION.apk"
 [ -n "$CODE" ] && [ -n "$VERSION" ] || { echo "cannot read version from build.gradle" >&2; exit 1; }
 [ -f "$APK" ] || { echo "missing $APK - run ./build.sh first" >&2; exit 1; }
